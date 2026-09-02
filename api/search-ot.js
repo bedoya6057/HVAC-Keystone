@@ -1,7 +1,6 @@
 const { queryLivePortalProAPI, fetchProveedorIdFromConfirmacionQueue } = require('./_lib/temis-service');
 
 module.exports = async (req, res) => {
-  // CORS & Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -10,7 +9,7 @@ module.exports = async (req, res) => {
     return res.status(200).end();
   }
 
-  const query = req.query.query || '';
+  const query = req.query ? (req.query.query || '') : '';
   const q = String(query).trim().toUpperCase();
 
   if (!q) {
@@ -29,28 +28,29 @@ module.exports = async (req, res) => {
         realProveedorId = "102063"; // Fallback safety ID
       }
 
-      const cecoParts = (foundItem.CentroCosto || '').split('-');
-      const cecoCode = cecoParts[0] ? cecoParts[0].trim() : '-';
-      const agenciaName = cecoParts[1] ? cecoParts[1].trim() : (foundItem.CentroCosto || '-');
+      const cecoCode = foundItem.CentroCosto || '-';
+      const agenciaName = foundItem.Agencia || foundItem.NombreAgencia || foundItem.CentroCosto || '-';
+      const bancoName = foundItem.Banco || foundItem.Cliente || foundItem.Operacion || '-';
 
-      const fechaProgramacionRegistrada = foundItem.FechaConfirmadaVisita || 
+      const fechaProgramacionRegistrada = foundItem.FechaHoraConfirmadaVisita ||
+                                         foundItem.FechaHoraRegistroVisitaSodexo ||
+                                         foundItem.FechaConfirmadaVisita || 
                                          foundItem.FechaInicioProgramacion || 
                                          foundItem.FechaRegistroVisita || 
                                          foundItem.FechaAtencion || 
-                                         foundItem.FechaFinProgramacion || 
                                          '-';
 
-      const estadoPropioTemis = foundItem.EstadoTemis || 
+      const estadoPropioTemis = foundItem.Estado || 
+                                foundItem.EstadoTemis || 
                                 foundItem.EstadoOT || 
-                                foundItem.Estado || 
                                 '-';
 
-      const subEstadoTemis = foundItem.SubEstadoOT || 
-                             foundItem.Subestado || 
+      const subEstadoTemis = foundItem.Subestado || 
+                             foundItem.SubEstadoOT || 
                              '';
 
       let estadoTemisTexto = estadoPropioTemis;
-      if (subEstadoTemis && subEstadoTemis.toLowerCase() !== estadoPropioTemis.toLowerCase()) {
+      if (subEstadoTemis && subEstadoTemis.trim() && subEstadoTemis.toLowerCase() !== estadoPropioTemis.toLowerCase()) {
         estadoTemisTexto = `${estadoPropioTemis} (${subEstadoTemis})`;
       }
 
@@ -60,15 +60,15 @@ module.exports = async (req, res) => {
         ordenTrabajoProveedorId: realProveedorId,
         ceco: cecoCode,
         familia: foundItem.Familia || foundItem.Subfamilia || '-',
-        banco: foundItem.Cliente || foundItem.Operacion || '-',
+        banco: bancoName,
         agencia: agenciaName,
-        fechaMaxAtencion: foundItem.FechaMaximaAtencion || foundItem.FechaRegistro || foundItem.CreadoA || '-',
+        fechaMaxAtencion: foundItem.FechaMaximoAtencion || foundItem.FechaMaximaAtencion || foundItem.FechaRegistro || '-',
         detalle: foundItem.Detalle || foundItem.DescripcionOT || '-',
         estado: estadoTemisTexto,
         subEstado: subEstadoTemis || '-',
-        fechaAsignacion: foundItem.FechaAsignacionProveedor || foundItem.FechaRegistro || foundItem.CreadoA || '-',
+        fechaAsignacion: foundItem.FechaAsignacionProveedor || foundItem.FechaRegistro || '-',
         fechas: fechaProgramacionRegistrada,
-        prioridad: (foundItem.PrioridadMaximo === '16' || foundItem.Prioridad === '16') ? 'Urgente' : 'Alta',
+        prioridad: (foundItem.Prioridad === '3' || foundItem.Prioridad === '16' || foundItem.PrioridadMaximo === '16') ? 'Alta' : 'Media',
         responsable: foundItem.UsuarioResponsable || foundItem.UsuarioCreador || 'Sodexo FIX'
       };
 

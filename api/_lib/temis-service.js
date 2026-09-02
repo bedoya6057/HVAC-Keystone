@@ -4,6 +4,7 @@ const { getCredentials } = require('./crypto-helper');
 
 let temisSessionCookies = '';
 let portalProToken = '';
+let portalProProveedorId = '';
 
 function authenticatePortalPro() {
   return new Promise((resolve, reject) => {
@@ -25,8 +26,9 @@ function authenticatePortalPro() {
           const json = JSON.parse(body);
           if (json.token) {
             portalProToken = json.token;
-            console.log('✅ Token PortalPro autenticado.');
-            resolve(portalProToken);
+            portalProProveedorId = json.proveedorId || '';
+            console.log('✅ Token PortalPro autenticado. ProveedorId:', portalProProveedorId);
+            resolve({ token: portalProToken, proveedorId: portalProProveedorId });
           } else {
             reject(new Error('Sin token de PortalPro'));
           }
@@ -76,17 +78,64 @@ function authenticateTemis() {
   });
 }
 
-function queryEndpoint(ep, cleanCode, start = 0, length = 100) {
-  return new Promise((resolve) => {
-    let finished = false;
-    const finish = (res) => {
-      if (!finished) {
-        finished = true;
-        resolve(res);
+// 1. BÚSQUEDA OFICIAL Y DIRECTA EN PORTALPRO API (getAllWorkOrders)
+function searchWorkOrderPortalProAPI(cleanCode) {
+  return new Promise(async (resolve) => {
+    try {
+      if (!portalProToken) {
+        await authenticatePortalPro();
       }
-    };
 
-    const searchBody = `draw=1&start=${start}&length=${length}&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
+      const queryParams = new URLSearchParams({
+        numeroPagina: '1',
+        proveedorId: portalProProveedorId || '',
+        numeroOrdenTrabajo: cleanCode
+      }).toString();
+
+      const req = https.request('https://serviciotemis.sodexoapp.pe/api/bankinsurance/getAllWorkOrders?' + queryParams, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${portalProToken}`,
+          'Accept': 'application/json'
+        },
+        timeout: 10000
+      }, (res) => {
+        let body = '';
+        res.on('data', chunk => body += chunk);
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(body);
+            const list = json && json.ListarOrdenesTrabajoResult && json.ListarOrdenesTrabajoResult.data
+              ? json.ListarOrdenesTrabajoResult.data.ordenesTrabajo || []
+              : [];
+
+            if (list.length > 0) {
+              const match = list.find(x => 
+                (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase() === cleanCode) ||
+                (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase().includes(cleanCode))
+              ) || list[0];
+
+              console.log(`✅ OT encontrada en PortalPro API: ${match.NumeroOrdenTrabajo} | ProveedorId: ${match.OrdenTrabajoProveedorId}`);
+              return resolve(match);
+            }
+          } catch (e) {}
+          resolve(null);
+        });
+      });
+
+      req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
+      req.end();
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+// 2. BÚSQUEDA FALLBACK EN TEMIS SGI
+function queryEndpointTemis(ep, cleanCode) {
+  return new Promise((resolve) => {
+    const searchBody = `draw=1&start=0&length=100&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
     const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
       method: 'POST',
       headers: {
@@ -109,57 +158,46 @@ function queryEndpoint(ep, cleanCode, start = 0, length = 100) {
               (x.DescripcionOT && x.DescripcionOT.toUpperCase() === cleanCode)
             );
 
-            if (match) {
-              console.log(`✅ Coincidencia encontrada en ${ep} para ${cleanCode}: ${match.NumeroOrdenTrabajo}`);
-              return finish(match);
-            }
+            if (match) return resolve(match);
           }
         } catch (e) {}
-        finish(null);
+        resolve(null);
       });
     });
 
-    req.on('error', () => finish(null));
-    req.on('timeout', () => { req.destroy(); finish(null); });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
     req.write(searchBody);
     req.end();
   });
 }
 
-function queryLivePortalProAPI(otCode) {
-  return new Promise(async (resolve) => {
-    try {
-      if (!temisSessionCookies) {
-        await authenticateTemis();
-      }
+async function queryLivePortalProAPI(otCode) {
+  const cleanCode = String(otCode || '').trim().toUpperCase();
+  if (!cleanCode) return null;
 
-      const cleanCode = String(otCode || '').trim().toUpperCase();
-      const endpoints = [
-        '/RADEC_BankInsurance_OrdenTrabajo/GetTableConfirmacionFechaVisita',
-        '/RADEC_BankInsurance_OrdenTrabajo/GetTableOrdenTrabajo'
-      ];
+  // Paso 1: Búsqueda oficial en PortalPro API
+  const officialMatch = await searchWorkOrderPortalProAPI(cleanCode);
+  if (officialMatch) {
+    return officialMatch;
+  }
 
-      // Búsqueda en paralelo en ambos endpoints
-      const results = await Promise.all(
-        endpoints.map(ep => queryEndpoint(ep, cleanCode, 0, 100))
-      );
+  // Paso 2: Fallback en Temis SGI
+  try {
+    if (!temisSessionCookies) await authenticateTemis();
+    const temisEndpoints = [
+      '/RADEC_BankInsurance_OrdenTrabajo/GetTableConfirmacionFechaVisita',
+      '/RADEC_BankInsurance_OrdenTrabajo/GetTableOrdenTrabajo'
+    ];
 
-      const found = results.find(r => r !== null);
-      if (found) {
-        return resolve(found);
-      }
+    const results = await Promise.all(
+      temisEndpoints.map(ep => queryEndpointTemis(ep, cleanCode))
+    );
 
-      // Fallback página 2 si es necesario
-      const resultsP2 = await Promise.all(
-        endpoints.map(ep => queryEndpoint(ep, cleanCode, 100, 100))
-      );
-
-      return resolve(resultsP2.find(r => r !== null) || null);
-    } catch (e) {
-      console.error('Error en queryLivePortalProAPI:', e.message);
-      resolve(null);
-    }
-  });
+    return results.find(r => r !== null) || null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function fetchProveedorIdFromConfirmacionQueue(otCode) {
