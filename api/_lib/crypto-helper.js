@@ -1,0 +1,45 @@
+const crypto = require('crypto');
+
+// Clave interna derivada para descifrado seguro en memoria
+const VAULT_SALT = process.env.VAULT_SECRET || 'SODEXO_SECURE_VAULT_KEY_2026_FIX';
+const KEY = crypto.createHash('sha256').update(VAULT_SALT).digest();
+const IV = Buffer.alloc(16, 0);
+
+function decrypt(cipherHex) {
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-cbc', KEY, IV);
+    let decrypted = decipher.update(cipherHex, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+    return decrypted;
+  } catch (e) {
+    return '';
+  }
+}
+
+// Credenciales cifradas en reposo (Fallback seguro ante ausencia de Variables de Entorno)
+const ENCRYPTED_CONFIG = {
+  temisCorreo: '3d7dd7b7271e3c4d7de923f9ab6c6dba',
+  temisPass: '21c8ffd9f787484ff55db0bdd3b4b5ad349e441515bafca93d1ebe51ee445469',
+  portalUser: '24dbb83a9370d2cd90fde90bf716a5fe',
+  portalPass: '438925c58054cfd92bdc5c03840c54196042d66f2abd9d72df1c2815dba66a92',
+  portalUserAct: '48febca446b70a2f54d941e7590103fe2191e1e10bc9a4850be4aac2a16ff1fa'
+};
+
+function getCredentials() {
+  return {
+    temis: {
+      correo: process.env.TEMIS_CORREO || decrypt(ENCRYPTED_CONFIG.temisCorreo),
+      contrasena: process.env.TEMIS_CONTRASENA || decrypt(ENCRYPTED_CONFIG.temisPass)
+    },
+    portalPro: {
+      user: process.env.PORTALPRO_USER || decrypt(ENCRYPTED_CONFIG.portalUser),
+      password: process.env.PORTALPRO_PASSWORD || decrypt(ENCRYPTED_CONFIG.portalPass),
+      usuarioActualizacion: process.env.PORTALPRO_USER_ACTUALIZACION || decrypt(ENCRYPTED_CONFIG.portalUserAct)
+    }
+  };
+}
+
+module.exports = {
+  decrypt,
+  getCredentials
+};

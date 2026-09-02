@@ -1,0 +1,21 @@
+{
+  "name": "gestor-ot-express",
+  "version": "1.0.0",
+  "description": "Command Center OT - Plataforma de Gestión de Órdenes de Trabajo Sodexo FIX",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.x"
+  },
+  "keywords": [
+    "sodexo",
+    "portalpro",
+    "temis",
+    "ordenes-de-trabajo"
+  ],
+  "author": "Andres Bedoya",
+  "license": "ISC"
+}
