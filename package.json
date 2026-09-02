@@ -4,8 +4,8 @@
   "private": true,
   "description": "Command Center OT - Plataforma de Gestión de Órdenes de Trabajo Sodexo FIX",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node scripts/local-server.js",
+    "dev": "node scripts/local-server.js"
   },
   "engines": {
     "node": ">=18.x"

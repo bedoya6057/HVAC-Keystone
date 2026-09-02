@@ -5,15 +5,14 @@ const url = require('url');
 const { exec } = require('child_process');
 
 // Import modular services & serverless handlers
-const { authenticatePortalPro, authenticateTemis } = require('./api/_lib/temis-service');
-const searchOtHandler = require('./api/search-ot');
-const saveDateHandler = require('./api/save-date');
-const uploadDocHandler = require('./api/upload-doc');
+const ROOT_DIR = path.resolve(__dirname, '..');
+const { authenticatePortalPro, authenticateTemis } = require(path.join(ROOT_DIR, 'api/_lib/temis-service'));
+const searchOtHandler = require(path.join(ROOT_DIR, 'api/search-ot'));
+const saveDateHandler = require(path.join(ROOT_DIR, 'api/save-date'));
+const uploadDocHandler = require(path.join(ROOT_DIR, 'api/upload-doc'));
 
 const PORT = process.env.PORT || 3333;
-const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public')) 
-  ? path.join(__dirname, 'public') 
-  : __dirname;
+const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -80,7 +79,7 @@ const server = http.createServer(async (req, res) => {
     return adaptServerless(uploadDocHandler, req, res, parsedUrl.query);
   }
 
-  // STATIC FILE SERVING
+  // STATIC FILE SERVING DESDE /public
   let relativePath = parsedUrl.pathname === '/' ? 'index.html' : parsedUrl.pathname.replace(/^\//, '');
   let filePath = path.join(PUBLIC_DIR, relativePath);
   const extname = String(path.extname(filePath)).toLowerCase();

@@ -10,7 +10,7 @@ Este proyecto está 100% optimizado para desplegarse como frontend estático y *
 
 ### Pasos para desplegar:
 1. Conecta tu repositorio de GitHub `https://github.com/bedoya6057/OTPRoveedorTemis.git` en tu panel de Vercel.
-2. Vercel detectará la configuración automáticamente a través de `vercel.json` y la carpeta `api/`.
+2. Vercel detectará la configuración automáticamente sirviendo la interfaz estática desde `public/` y las funciones serverless desde `api/`.
 3. *(Opcional)* Si deseas personalizar las credenciales sin modificar el código, puedes agregarlas en **Settings > Environment Variables** en Vercel:
    - `TEMIS_CORREO`
    - `TEMIS_CONTRASENA`
@@ -30,7 +30,7 @@ Para ejecutarlo localmente en tu equipo:
 # Iniciar servidor local
 npm start
 # o directamente:
-node server.js
+node scripts/local-server.js
 ```
 
 El sistema abrirá automáticamente tu navegador en `http://localhost:3333`.
@@ -48,10 +48,12 @@ GestorOT_Express/
 │   ├── search-ot.js            # Serverless GET /api/search-ot
 │   ├── save-date.js            # Serverless POST /api/save-date
 │   └── upload-doc.js           # Serverless POST /api/upload-doc
-├── index.html                  # Interfaz Command Center
-├── app.js                      # Lógica de cliente y modales
-├── styles.css                  # Estilos visuales
-├── server.js                   # Servidor para desarrollo local
+├── public/                     # Frontend estático para Vercel CDN
+│   ├── index.html              # Interfaz Command Center
+│   ├── app.js                  # Lógica de cliente y modales
+│   └── styles.css              # Estilos visuales
+├── scripts/
+│   └── local-server.js         # Servidor para desarrollo local
 ├── vercel.json                 # Configuración de despliegue Vercel
 ├── package.json                # Metadatos del proyecto
 └── .gitignore                  # Exclusiones de control de versiones
