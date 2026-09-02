@@ -1,8 +1,8 @@
 {
   "name": "gestor-ot-express",
   "version": "1.0.0",
+  "private": true,
   "description": "Command Center OT - Plataforma de Gestión de Órdenes de Trabajo Sodexo FIX",
-  "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"

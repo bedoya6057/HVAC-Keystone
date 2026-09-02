@@ -15,7 +15,8 @@ function authenticatePortalPro() {
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(postData)
-      }
+      },
+      timeout: 10000
     }, (res) => {
       let body = '';
       res.on('data', chunk => body += chunk);
@@ -35,6 +36,7 @@ function authenticatePortalPro() {
       });
     });
     req.on('error', reject);
+    req.on('timeout', () => { req.destroy(); reject(new Error('Timeout PortalPro Identity')); });
     req.write(postData);
     req.end();
   });
@@ -54,7 +56,8 @@ function authenticateTemis() {
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'X-Requested-With': 'XMLHttpRequest',
         'Content-Length': Buffer.byteLength(postData)
-      }
+      },
+      timeout: 10000
     }, (res) => {
       const cookies = res.headers['set-cookie'];
       if (cookies) {
@@ -67,12 +70,62 @@ function authenticateTemis() {
     });
 
     req.on('error', reject);
+    req.on('timeout', () => { req.destroy(); reject(new Error('Timeout Temis Login')); });
     req.write(postData);
     req.end();
   });
 }
 
-// Búsqueda Multi-Página en la API en vivo de PortalPro / Temis
+function queryEndpoint(ep, cleanCode, start = 0, length = 100) {
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = (res) => {
+      if (!finished) {
+        finished = true;
+        resolve(res);
+      }
+    };
+
+    const searchBody = `draw=1&start=${start}&length=${length}&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
+    const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Cookie': temisSessionCookies,
+        'Content-Length': Buffer.byteLength(searchBody)
+      },
+      timeout: 8000
+    }, (res) => {
+      let body = '';
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(body);
+          if (json.data && json.data.length > 0) {
+            const match = json.data.find(x => 
+              (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase() === cleanCode) ||
+              (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase().includes(cleanCode)) ||
+              (x.DescripcionOT && x.DescripcionOT.toUpperCase() === cleanCode)
+            );
+
+            if (match) {
+              console.log(`✅ Coincidencia encontrada en ${ep} para ${cleanCode}: ${match.NumeroOrdenTrabajo}`);
+              return finish(match);
+            }
+          }
+        } catch (e) {}
+        finish(null);
+      });
+    });
+
+    req.on('error', () => finish(null));
+    req.on('timeout', () => { req.destroy(); finish(null); });
+    req.write(searchBody);
+    req.end();
+  });
+}
+
 function queryLivePortalProAPI(otCode) {
   return new Promise(async (resolve) => {
     try {
@@ -86,55 +139,24 @@ function queryLivePortalProAPI(otCode) {
         '/RADEC_BankInsurance_OrdenTrabajo/GetTableOrdenTrabajo'
       ];
 
-      const pageStarts = [0, 50, 100, 150, 200, 250, 300, 400, 500];
+      // Búsqueda en paralelo en ambos endpoints
+      const results = await Promise.all(
+        endpoints.map(ep => queryEndpoint(ep, cleanCode, 0, 100))
+      );
 
-      for (const ep of endpoints) {
-        for (const start of pageStarts) {
-          const searchBody = `draw=1&start=${start}&length=50&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
-
-          const result = await new Promise((resPage) => {
-            const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                'X-Requested-With': 'XMLHttpRequest',
-                'Cookie': temisSessionCookies,
-                'Content-Length': Buffer.byteLength(searchBody)
-              }
-            }, (res) => {
-              let body = '';
-              res.on('data', chunk => body += chunk);
-              res.on('end', () => {
-                try {
-                  const json = JSON.parse(body);
-                  if (json.data && json.data.length > 0) {
-                    const match = json.data.find(x => 
-                      (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase() === cleanCode) ||
-                      (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase().includes(cleanCode)) ||
-                      (x.DescripcionOT && x.DescripcionOT.toUpperCase() === cleanCode)
-                    );
-
-                    if (match) {
-                      console.log(`✅ Coincidencia encontrada en ${ep} (start=${start}) para ${cleanCode}: ${match.NumeroOrdenTrabajo} | ID Proveedor: ${match.OrdenTrabajoProveedorId || 'N/A'}`);
-                      return resPage(match);
-                    }
-                  }
-                } catch (e) {}
-                resPage(null);
-              });
-            });
-
-            req.on('error', () => resPage(null));
-            req.write(searchBody);
-            req.end();
-          });
-
-          if (result) return resolve(result);
-        }
+      const found = results.find(r => r !== null);
+      if (found) {
+        return resolve(found);
       }
 
-      resolve(null);
+      // Fallback página 2 si es necesario
+      const resultsP2 = await Promise.all(
+        endpoints.map(ep => queryEndpoint(ep, cleanCode, 100, 100))
+      );
+
+      return resolve(resultsP2.find(r => r !== null) || null);
     } catch (e) {
+      console.error('Error en queryLivePortalProAPI:', e.message);
       resolve(null);
     }
   });
@@ -146,7 +168,7 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
       if (!temisSessionCookies) await authenticateTemis();
       const cleanCode = String(otCode || '').trim().toUpperCase();
 
-      const searchBody = `draw=1&start=0&length=500&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
+      const searchBody = `draw=1&start=0&length=100&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
       const req = https.request('https://temisinventory.sodexoapp.pe/RADEC_BankInsurance_OrdenTrabajo/GetTableConfirmacionFechaVisita', {
         method: 'POST',
         headers: {
@@ -154,7 +176,8 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
           'X-Requested-With': 'XMLHttpRequest',
           'Cookie': temisSessionCookies,
           'Content-Length': Buffer.byteLength(searchBody)
-        }
+        },
+        timeout: 8000
       }, (res) => {
         let body = '';
         res.on('data', chunk => body += chunk);
@@ -173,6 +196,7 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
       });
 
       req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
       req.write(searchBody);
       req.end();
     } catch(e) {
@@ -189,7 +213,7 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
 
       const creds = getCredentials().portalPro;
       const cleanProveedorId = String(ordenTrabajoProveedorId || "102063");
-      console.log(`🚀 Transmitiendo fecha ${fechaFormatted} a PortalPro para OrdenTrabajoProveedorId: ${cleanProveedorId}...`);
+      console.log(`🚀 Transmitiendo fecha ${fechaFormatted} a PortalPro para ID: ${cleanProveedorId}...`);
 
       const temisParams = querystring.stringify({
         strIdOrdenTrabajoProveedor: cleanProveedorId,
@@ -208,13 +232,15 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
             'X-Requested-With': 'XMLHttpRequest',
             'Cookie': temisSessionCookies,
             'Content-Length': Buffer.byteLength(temisParams)
-          }
+          },
+          timeout: 10000
         }, (res) => {
           let body = '';
           res.on('data', chunk => body += chunk);
           res.on('end', () => res1(body));
         });
         req1.on('error', (e) => res1(e.message));
+        req1.on('timeout', () => { req1.destroy(); res1('Timeout Temis'); });
         req1.write(temisParams);
         req1.end();
       });
@@ -237,13 +263,15 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
             'Content-Length': Buffer.byteLength(postPayload)
-          }
+          },
+          timeout: 10000
         }, (res) => {
           let body = '';
           res.on('data', chunk => body += chunk);
           res.on('end', () => res2(body));
         });
         req2.on('error', (e) => res2(e.message));
+        req2.on('timeout', () => { req2.destroy(); res2('Timeout PortalPro'); });
         req2.write(postPayload);
         req2.end();
       });
@@ -295,7 +323,7 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
 
       const payload = Buffer.concat(parts);
 
-      console.log(`📤 Transmitiendo documento (Tipo ${tipoDocumentoId}: ${fileName}) a PortalPro createInitialDocumentation para ID: ${ordenTrabajoProveedorId}...`);
+      console.log(`📤 Transmitiendo documento (Tipo ${tipoDocumentoId}: ${fileName}) a PortalPro para ID: ${ordenTrabajoProveedorId}...`);
 
       const req = https.request('https://serviciotemis.sodexoapp.pe/api/bankinsurance/createInitialDocumentation', {
         method: 'POST',
@@ -303,7 +331,8 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
           'Authorization': `Bearer ${portalProToken}`,
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
           'Content-Length': payload.length
-        }
+        },
+        timeout: 20000
       }, (res) => {
         let resBody = '';
         res.on('data', chunk => resBody += chunk);
@@ -314,6 +343,7 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
       });
 
       req.on('error', (e) => resolve({ success: false, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Timeout subiendo documento' }); });
       req.write(payload);
       req.end();
     } catch (e) {
@@ -337,7 +367,7 @@ function sendMontosToPortalPro(ordenTrabajoProveedorId, montosObj) {
         monedaMontos: montosObj.moneda || 'SOL'
       });
 
-      console.log(`💰 Transmitiendo montos de cotización a PortalPro updateDetailWorkOrderSupplier para ID: ${ordenTrabajoProveedorId}...`);
+      console.log(`💰 Transmitiendo montos a PortalPro para ID: ${ordenTrabajoProveedorId}...`);
 
       const req = https.request('https://serviciotemis.sodexoapp.pe/api/bankinsurance/updateDetailWorkOrderSupplier', {
         method: 'POST',
@@ -346,17 +376,19 @@ function sendMontosToPortalPro(ordenTrabajoProveedorId, montosObj) {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
           'Content-Length': Buffer.byteLength(temisPayload)
-        }
+        },
+        timeout: 12000
       }, (res) => {
         let resBody = '';
         res.on('data', chunk => resBody += chunk);
         res.on('end', () => {
-          console.log('📌 Respuesta PortalPro montos updateDetailWorkOrderSupplier:', resBody);
+          console.log('📌 Respuesta PortalPro montos:', resBody);
           resolve({ success: true, body: resBody });
         });
       });
 
       req.on('error', (e) => resolve({ success: false, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Timeout enviando montos' }); });
       req.write(temisPayload);
       req.end();
     } catch (e) {

@@ -11,7 +11,9 @@ const saveDateHandler = require('./api/save-date');
 const uploadDocHandler = require('./api/upload-doc');
 
 const PORT = process.env.PORT || 3333;
-const PUBLIC_DIR = __dirname;
+const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public')) 
+  ? path.join(__dirname, 'public') 
+  : __dirname;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -23,7 +25,6 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml'
 };
 
-// Adaptador para permitir que los handlers de Serverless / Express funcionen con http nativo
 function adaptServerless(handler, req, res, queryParams = {}) {
   let bodyData = '';
   req.on('data', chunk => bodyData += chunk);
@@ -80,7 +81,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // STATIC FILE SERVING
-  let filePath = path.join(PUBLIC_DIR, parsedUrl.pathname === '/' ? 'index.html' : parsedUrl.pathname);
+  let relativePath = parsedUrl.pathname === '/' ? 'index.html' : parsedUrl.pathname.replace(/^\//, '');
+  let filePath = path.join(PUBLIC_DIR, relativePath);
   const extname = String(path.extname(filePath)).toLowerCase();
   const contentType = MIME_TYPES[extname] || 'application/octet-stream';
 
