@@ -343,7 +343,7 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
       }
 
       addField('ordenTrabajoProveedorId', String(ordenTrabajoProveedorId));
-      addField('usuarioRegistro', creds.user || 'adm.fix3');
+      addField('usuarioRegistro', creds.user || 'carga.cechriza');
       addField('tipoDocumentoId', String(tipoDocumentoId || "1"));
 
       let contentType = 'application/pdf';

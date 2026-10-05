@@ -8,6 +8,7 @@ const { authenticatePortalPro, authenticateTemis } = require('./api/_lib/temis-s
 const searchOtHandler = require('./api/search-ot');
 const saveDateHandler = require('./api/save-date');
 const uploadDocHandler = require('./api/upload-doc');
+const loginHandler = require('./api/login');
 
 const PORT = process.env.PORT || 3333;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -83,6 +84,10 @@ async function requestHandler(req, res) {
   const parsedUrl = url.parse(req.url, true);
 
   // 1. API Endpoints
+  if (parsedUrl.pathname === '/api/login') {
+    return adaptServerless(loginHandler, req, res, parsedUrl.query);
+  }
+
   if (parsedUrl.pathname === '/api/search-ot') {
     return adaptServerless(searchOtHandler, req, res, parsedUrl.query);
   }

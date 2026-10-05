@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+  <script>
+    if (localStorage.getItem('cmd_center_auth') !== 'true') {
+      window.location.href = '/login.html';
+    }
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Command Center — Sodexo FIX</title>
@@ -36,9 +41,14 @@
           </div>
         </div>
 
-        <div class="sheet-status">
-          <span class="status-dot"></span>
-          <span id="live-time-clock">--:--:--</span>
+        <div class="sheet-status" style="display: flex; align-items: center; gap: 1rem;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span class="status-dot"></span>
+            <span id="live-time-clock">--:--:--</span>
+          </div>
+          <button id="btn-logout" class="btn-secondary" style="padding: 4px 8px; font-size: 0.8rem; display: flex; align-items: center; gap: 4px;">
+            <i data-lucide="log-out" style="width: 14px; height: 14px;"></i> Salir
+          </button>
         </div>
       </div>
     </header>
@@ -197,6 +207,7 @@
       <div class="modal-body" style="padding-top: 1.25rem;">
         <form id="form-doc-montos" style="display: flex; flex-direction: column; gap: 1.1rem;">
           
+          <div id="campos-montos" style="display: flex; flex-direction: column; gap: 1.1rem;">
           <!-- Moneda -->
           <div>
             <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 0.35rem;">Moneda <span style="color: #ef4444;">*</span></label>
@@ -207,9 +218,11 @@
             </select>
           </div>
 
+          </div>
+
           <!-- Archivo 1: Informe Inicial -->
           <div>
-            <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 0.35rem;">Informe Inicial <span style="color: #ef4444;">*</span></label>
+            <label id="label-doc-inicial" style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 0.35rem;">Informe Inicial <span id="span-doc-inicial" style="color: #ef4444;">*</span></label>
             <input type="file" id="input-doc-inicial" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" required style="width: 100%; padding: 0.5rem 0.85rem; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; font-size: 0.9rem; outline: none;">
           </div>
 
@@ -219,6 +232,7 @@
             <input type="file" id="input-doc-cotizacion" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.xls,.xlsx" required style="width: 100%; padding: 0.5rem 0.85rem; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; font-size: 0.9rem; outline: none;">
           </div>
 
+          <div id="campos-montos-extra" style="display: flex; flex-direction: column; gap: 1.1rem;">
           <!-- Monto Total -->
           <div>
             <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 0.35rem;">Monto Total <span style="color: #ef4444;">*</span></label>
@@ -243,6 +257,7 @@
             <input type="number" step="0.01" min="0" id="montos-repuestos" placeholder="0.00" required style="width: 100%; padding: 0.65rem 0.85rem; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 0.9rem; outline: none;">
           </div>
 
+        </div>
         </form>
       </div>
 

@@ -20,8 +20,8 @@ function decrypt(cipherHex) {
 const ENCRYPTED_CONFIG = {
   temisCorreo: '3d7dd7b7271e3c4d7de923f9ab6c6dba',
   temisPass: '21c8ffd9f787484ff55db0bdd3b4b5ad349e441515bafca93d1ebe51ee445469',
-  portalUser: '24dbb83a9370d2cd90fde90bf716a5fe',
-  portalPass: '438925c58054cfd92bdc5c03840c54196042d66f2abd9d72df1c2815dba66a92',
+  portalUser: '33cefb7e0671704b500c1bd805215382',
+  portalPass: 'ff8e4a798b05427cfa8f2a8a14b5031753b77872bd78d0e1241680f528e24cc7',
   portalUserAct: '48febca446b70a2f54d941e7590103fe2191e1e10bc9a4850be4aac2a16ff1fa'
 };
 

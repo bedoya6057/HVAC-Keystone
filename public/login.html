@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login â€” Command Center Sodexo FIX</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .login-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: var(--bg-primary);
+      position: relative;
+      overflow: hidden;
+    }
+    
+    .login-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 2.5rem;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
+      z-index: 10;
+    }
+
+    .login-header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    .login-header h2 {
+      font-size: 1.5rem;
+      color: var(--accent-color);
+      margin-top: 1rem;
+    }
+
+    .login-header p {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+
+    .input-group {
+      margin-bottom: 1.25rem;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 0.5rem;
+    }
+
+    .input-group input {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      font-family: var(--font-main);
+      font-size: 0.95rem;
+      outline: none;
+      transition: var(--transition-fast);
+    }
+
+    .input-group input:focus {
+      border-color: var(--accent-color);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .btn-login {
+      width: 100%;
+      padding: 0.85rem;
+      background: var(--accent-color);
+      color: white;
+      border: none;
+      border-radius: var(--radius-md);
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 0.5rem;
+      transition: var(--transition-fast);
+      margin-top: 1rem;
+    }
+
+    .btn-login:hover {
+      background: #1e2a78;
+    }
+
+    #login-error {
+      color: var(--brand-red);
+      font-size: 0.85rem;
+      text-align: center;
+      margin-top: 1rem;
+      display: none;
+      background: var(--color-unprogrammed-bg);
+      padding: 0.5rem;
+      border-radius: var(--radius-sm);
+    }
+  </style>
+</head>
+<body>
+  <!-- Ambient Lights -->
+  <div class="ambient-light light-1"></div>
+  <div class="ambient-light light-2"></div>
+
+  <div class="login-container">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="logo-wrapper" style="margin: 0 auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: var(--accent-glow); border-radius: 12px; color: var(--accent-color);">
+          <i data-lucide="terminal" style="width: 24px; height: 24px;"></i>
+        </div>
+        <h2>Command Center</h2>
+        <p>Inicia sesiÃ³n para gestionar Ã“rdenes de Trabajo</p>
+      </div>
+
+      <form id="login-form">
+        <div class="input-group">
+          <label for="username">Usuario</label>
+          <input type="text" id="username" name="username" required placeholder="ej. carga.cechriza">
+        </div>
+        <div class="input-group">
+          <label for="password">ContraseÃ±a</label>
+          <input type="password" id="password" name="password" required placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢">
+        </div>
+        
+        <button type="submit" class="btn-login" id="btn-submit">
+          <span>Ingresar</span>
+          <i data-lucide="log-in" style="width: 18px; height: 18px;"></i>
+        </button>
+
+        <div id="login-error">Usuario o contraseÃ±a incorrectos.</div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    const form = document.getElementById('login-form');
+    const errorDiv = document.getElementById('login-error');
+    const btnSubmit = document.getElementById('btn-submit');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const username = form.username.value.trim();
+      const password = form.password.value;
+      
+      errorDiv.style.display = 'none';
+      btnSubmit.innerHTML = '<i data-lucide="loader" class="spinner"></i> Validando...';
+      lucide.createIcons();
+      
+      try {
+        const response = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+          localStorage.setItem('cmd_center_auth', 'true');
+          localStorage.setItem('cmd_center_user', data.user);
+          localStorage.setItem('cmd_center_type', data.type);
+          window.location.href = '/';
+        } else {
+          errorDiv.textContent = data.message || 'Error de autenticaciÃ³n';
+          errorDiv.style.display = 'block';
+          btnSubmit.innerHTML = '<span>Ingresar</span> <i data-lucide="log-in" style="width: 18px; height: 18px;"></i>';
+          lucide.createIcons();
+        }
+      } catch (err) {
+        errorDiv.textContent = 'Error de conexiÃ³n con el servidor';
+        errorDiv.style.display = 'block';
+        btnSubmit.innerHTML = '<span>Ingresar</span> <i data-lucide="log-in" style="width: 18px; height: 18px;"></i>';
+        lucide.createIcons();
+      }
+    });
+  </script>
+</body>
+</html>

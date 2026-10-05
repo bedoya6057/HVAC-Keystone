@@ -74,6 +74,16 @@
   }
 
   function setupListeners() {
+    const btnLogout = document.getElementById('btn-logout');
+    if (btnLogout) {
+      btnLogout.addEventListener('click', () => {
+        localStorage.removeItem('cmd_center_auth');
+        localStorage.removeItem('cmd_center_user');
+        localStorage.removeItem('cmd_center_type');
+        window.location.href = '/login.html';
+      });
+    }
+
     elements.inputOt.addEventListener('input', () => {
       const val = elements.inputOt.value.trim();
       if (val) {
@@ -143,7 +153,7 @@
       });
   }
 
-  function selectOT(ot) {
+    function selectOT(ot) {
     state.selectedOT = ot;
     elements.inputOt.value = ot.wo;
 
@@ -154,6 +164,29 @@
     elements.btnOpenDate.disabled = false;
     elements.stepDoc.classList.remove('disabled');
     elements.btnOpenDoc.disabled = false;
+
+    // Verificar si es segunda fase (aprobada y ya con fecha inicial)
+    const isAprobada = (ot.estado && /aprobad[oa]/i.test(ot.estado)) || (ot.subEstado && /aprobad[oa]/i.test(ot.subEstado));
+    const isSegundaFase = ot.fechas && ot.fechas !== '-' && isAprobada;
+    state.isSegundaFase = isSegundaFase;
+
+    if (isSegundaFase) {
+      document.querySelector('#step-date h3').textContent = "Fecha 2da Visita";
+      document.querySelector('#step-date .step-title span').textContent = "ProgramaciÃ³n de atenciÃ³n secundaria";
+      elements.btnOpenDate.innerHTML = '<i data-lucide="calendar-plus"></i><span>Ingresar Fecha 2da Visita</span>';
+      
+      document.querySelector('#step-doc h3').textContent = "DocumentaciÃ³n Final";
+      document.querySelector('#step-doc .step-title span').textContent = "Adjuntar informe final y documentos de cierre";
+      elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Documentos Finales</span>';
+    } else {
+      document.querySelector('#step-date h3').textContent = "Fecha Visita";
+      document.querySelector('#step-date .step-title span').textContent = "ProgramaciÃ³n de atenciÃ³n";
+      elements.btnOpenDate.innerHTML = '<i data-lucide="calendar-plus"></i><span>Ingresar Fecha Visita</span>';
+      
+      document.querySelector('#step-doc h3').textContent = "Informe Inicial y CotizaciÃ³n";
+      document.querySelector('#step-doc .step-title span').textContent = "Adjuntar informe inicial, cotizaciÃ³n y montos";
+      elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Informe Inicial y CotizaciÃ³n</span>';
+    }
 
     if (ot.fechas && ot.fechas !== '-') {
       elements.displayDateText.textContent = `Visita: ${ot.fechas}`;
@@ -299,35 +332,41 @@
     });
   }
 
-  async function saveDocAction() {
+    async function saveDocAction() {
     if (!state.selectedOT) return;
 
-    const moneda = elements.montosMoneda ? elements.montosMoneda.value : '';
-    if (!moneda) {
-      showToast("Por favor, selecciona una moneda (Soles / Dólares)", "warning");
-      return;
+    let moneda = '', mTotal = '', mSinIgv = '', mManoObra = '', mRepuestos = '';
+
+    if (!state.isSegundaFase) {
+      moneda = elements.montosMoneda ? elements.montosMoneda.value : '';
+      if (!moneda) {
+        showToast("Por favor, selecciona una moneda (Soles / DÃ³lares)", "warning");
+        return;
+      }
     }
 
     const docInicialFile = elements.inputDocInicial ? elements.inputDocInicial.files[0] : null;
     if (!docInicialFile) {
-      showToast("Por favor, adjunta el Informe Inicial", "warning");
+      showToast(state.isSegundaFase ? "Por favor, adjunta el Informe Final" : "Por favor, adjunta el Informe Inicial", "warning");
       return;
     }
 
     const cotizacionFile = elements.inputDocCotizacion ? elements.inputDocCotizacion.files[0] : null;
     if (!cotizacionFile) {
-      showToast("Por favor, adjunta el archivo de Cotización", "warning");
+      showToast(state.isSegundaFase ? "Por favor, adjunta el Acta" : "Por favor, adjunta el archivo de CotizaciÃ³n", "warning");
       return;
     }
 
-    const mTotal = elements.montosTotal ? elements.montosTotal.value : '';
-    const mSinIgv = elements.montosSinIgv ? elements.montosSinIgv.value : '';
-    const mManoObra = elements.montosManoObra ? elements.montosManoObra.value : '';
-    const mRepuestos = elements.montosRepuestos ? elements.montosRepuestos.value : '';
+    if (!state.isSegundaFase) {
+      mTotal = elements.montosTotal ? elements.montosTotal.value : '';
+      mSinIgv = elements.montosSinIgv ? elements.montosSinIgv.value : '';
+      mManoObra = elements.montosManoObra ? elements.montosManoObra.value : '';
+      mRepuestos = elements.montosRepuestos ? elements.montosRepuestos.value : '';
 
-    if (!mTotal || !mSinIgv || !mManoObra || !mRepuestos) {
-      showToast("Por favor, completa todos los campos de montos de cotización", "warning");
-      return;
+      if (!mTotal || !mSinIgv || !mManoObra || !mRepuestos) {
+        showToast("Por favor, completa todos los campos de montos de cotizaciÃ³n", "warning");
+        return;
+      }
     }
 
     elements.btnSaveDocModal.disabled = true;
@@ -368,7 +407,7 @@
 
       if (data.success) {
         state.selectedOT.doc = `${docInicialFile.name} + ${cotizacionFile.name}`;
-        state.selectedOT.estado = 'Cot. Enviada Pen. Aprov';
+        state.selectedOT.estado = state.isSegundaFase ? 'Documentos Finales Enviados' : 'Cot. Enviada Pen. Aprov';
 
         elements.displayDocText.textContent = `Informe + Cotización Enviados`;
         elements.docPreview.classList.remove('hidden');
