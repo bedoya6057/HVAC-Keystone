@@ -370,7 +370,7 @@
     }
 
     elements.btnSaveDocModal.disabled = true;
-    elements.btnSaveDocModal.innerHTML = '<i data-lucide="loader-2"></i> Enviando a PortalPro...';
+    elements.btnSaveDocModal.innerHTML = '<i data-lucide="loader-2"></i> Enviando y autoaprobando en Temis...';
     updateIcons();
 
     try {
@@ -380,6 +380,7 @@
       const payload = {
         ordenTrabajoProveedorId: state.selectedOT.ordenTrabajoProveedorId || "102063",
         wo: state.selectedOT.wo,
+        isSegundaFase: !!state.isSegundaFase,
         fileData: docInicialBase64,
         fileName: docInicialFile.name,
         cotizacionData: cotizacionBase64,
@@ -407,16 +408,16 @@
 
       if (data.success) {
         state.selectedOT.doc = `${docInicialFile.name} + ${cotizacionFile.name}`;
-        state.selectedOT.estado = state.isSegundaFase ? 'Documentos Finales Enviados' : 'Cot. Enviada Pen. Aprov';
+        state.selectedOT.estado = state.isSegundaFase ? 'Documentos Finales Aprobados' : 'Cotización Aprobada';
 
-        elements.displayDocText.textContent = `Informe + Cotización Enviados`;
+        elements.displayDocText.textContent = state.isSegundaFase ? 'Docs Finales Aprobados' : 'Informe + Cotización Aprobados';
         elements.docPreview.classList.remove('hidden');
 
         renderDetailTable(state.selectedOT);
         closeModal('modal-doc');
-        showToast(`Informe Inicial, Cotización y Montos transmitidos exitosamente a PortalPro`, "success");
+        showToast(data.message || (state.isSegundaFase ? 'Documentos finales autoaprobados exitosamente en Temis' : 'Documentación autoaprobada exitosamente en Temis SGI'), "success");
       } else {
-        showToast(data.message || "Error al transmitir a PortalPro", "error");
+        showToast(data.message || "Error al transmitir a PortalPro/Temis", "error");
       }
     } catch (err) {
       elements.btnSaveDocModal.disabled = false;

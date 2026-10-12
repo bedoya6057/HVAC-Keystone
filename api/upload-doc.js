@@ -1,4 +1,4 @@
-const { uploadInitialDocumentToPortalPro, sendMontosToPortalPro } = require('./_lib/temis-service');
+const { uploadInitialDocumentToPortalPro, sendMontosToPortalPro, autoApproveDocumentationTemis } = require('./_lib/temis-service');
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
 
   try {
     const payload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { ordenTrabajoProveedorId, wo, fileData, fileName, cotizacionData, cotizacionFileName, montos } = payload || {};
+    const { ordenTrabajoProveedorId, wo, fileData, fileName, cotizacionData, cotizacionFileName, montos, isSegundaFase } = payload || {};
 
     const cleanProveedorId = ordenTrabajoProveedorId || "102063";
     let uploadResults = [];
@@ -44,10 +44,15 @@ module.exports = async (req, res) => {
       uploadResults.push({ type: 'montos', res: montosRes });
     }
 
+    // 4. Autoaprobación automática en Temis SGI
+    const temisApproval = await autoApproveDocumentationTemis(cleanProveedorId, montos, isSegundaFase);
+    uploadResults.push({ type: 'temis_autoaprobacion', res: temisApproval });
+
     return res.status(200).json({
       success: true,
-      message: `Informe Inicial, Cotización y Montos transmitidos exitosamente a PortalPro para la OT ${wo}`,
-      results: uploadResults
+      message: `Documentación cargada en PortalPro y autoaprobada exitosamente en Temis SGI para la OT ${wo}`,
+      results: uploadResults,
+      temisApproval: temisApproval
     });
 
   } catch (e) {

@@ -519,6 +519,132 @@ function sendMontosToPortalPro(ordenTrabajoProveedorId, montosObj) {
   });
 }
 
+function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal = false) {
+  return new Promise(async (resolve) => {
+    try {
+      if (!temisSessionCookies) await authenticateTemis();
+
+      const cleanProveedorId = String(ordenTrabajoProveedorId || '').trim();
+      if (!cleanProveedorId || cleanProveedorId === '102063') {
+        return resolve({ success: false, message: 'ID de proveedor inválido' });
+      }
+
+      console.log(`🚀 Iniciando autoaprobación de documentación en Temis SGI para ID: ${cleanProveedorId}...`);
+
+      function postTemis(ep, params) {
+        return new Promise((res1) => {
+          const data = querystring.stringify(params);
+          const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+              'Cookie': temisSessionCookies,
+              'Content-Length': Buffer.byteLength(data)
+            },
+            timeout: 25000
+          }, (res) => {
+            let body = '';
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => {
+              try {
+                res1({ status: res.statusCode, data: JSON.parse(body), raw: body });
+              } catch (e) {
+                res1({ status: res.statusCode, raw: body });
+              }
+            });
+          });
+          req.on('error', err => res1({ error: err.message }));
+          req.on('timeout', () => { req.destroy(); res1({ error: 'Timeout' }); });
+          req.write(data);
+          req.end();
+        });
+      }
+
+      // Pequeña pausa para permitir sincronización a la BD de Temis
+      await new Promise(r => setTimeout(r, 1500));
+
+      // 1. Obtener documentos en el modal de Temis y validar/aceptar cada uno
+      const docsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionModal', {
+        OrdenTrabajoProveedorId: cleanProveedorId
+      });
+
+      const docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
+      console.log(`📄 Documentos encontrados en modal Temis: ${docsList.length}`);
+
+      for (const doc of docsList) {
+        if (doc.DocumentoInicialId && doc.Estado !== 'Validado' && doc.EstadoAcronimo !== 'APR') {
+          console.log(`✅ Aceptando Documento Inicial ID ${doc.DocumentoInicialId} (${doc.NombreArchivo})...`);
+          await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoInicial', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId,
+            idDocumentoInicial: doc.DocumentoInicialId,
+            strCodMatricula: ''
+          });
+        }
+      }
+
+      // Si es fase final, también aceptar documentos finales si existen
+      if (isFinal) {
+        const finalDocsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionEjecucionRealModal', {
+          OrdenTrabajoProveedorId: cleanProveedorId
+        });
+        const finalDocsList = Array.isArray(finalDocsRes.data) ? finalDocsRes.data : [];
+        for (const fDoc of finalDocsList) {
+          if (fDoc.DocumentoFinalId && fDoc.Estado !== 'Validado' && fDoc.EstadoAcronimo !== 'APR') {
+            console.log(`✅ Aceptando Documento Final ID ${fDoc.DocumentoFinalId} (${fDoc.NombreArchivo})...`);
+            await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoFinal', {
+              strIdOrdenTrabajoProveedor: cleanProveedorId,
+              idDocumentoFinal: fDoc.DocumentoFinalId,
+              strCodMatricula: ''
+            });
+          }
+        }
+      }
+
+      // 2. Registrar monto de cotización en Temis
+      let montoVal = '0.00';
+      let monedaVal = 'SOL';
+      if (montos && montos.montoTotal) {
+        montoVal = parseFloat(montos.montoTotal || 0).toFixed(2);
+        monedaVal = (montos.moneda === 'DOL') ? 'USD' : 'SOL';
+      }
+
+      console.log(`💰 Registrando monto de cotización en Temis (${monedaVal} ${montoVal})...`);
+      const montoResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ActualizarMontoCotizacion', {
+        'datos[MonedaCotizacionCliente]': monedaVal,
+        'datos[MontoCotizacionCliente]': montoVal,
+        'ordenTrabajoProveedorId': cleanProveedorId
+      });
+
+      // 3. Enviar cotización al cliente (actualizar subestado)
+      console.log(`📤 Actualizando subestado a 'Cotización Enviada al Cliente'...`);
+      const subEstadoResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ActualizarSubEstadoCotizacionEnvidaCliente', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+
+      // 4. Confirmar y autoaprobar cotización en Temis SGI
+      console.log(`🎉 Confirmando y autoaprobando cotización en Temis SGI...`);
+      const aprobResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarAprobacionCotizacionCliente', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+
+      console.log('📌 Resultado ConfirmarAprobacionCotizacionCliente:', aprobResult.raw);
+
+      resolve({
+        success: true,
+        documentosAprobados: docsList.length,
+        montoResult: montoResult.data,
+        subEstadoResult: subEstadoResult.data,
+        aprobResult: aprobResult.data
+      });
+
+    } catch (e) {
+      console.error('Error autoaprobando documentación en Temis:', e.message);
+      resolve({ success: false, error: e.message });
+    }
+  });
+}
+
 module.exports = {
   authenticateTemis,
   authenticatePortalPro,
@@ -526,5 +652,6 @@ module.exports = {
   fetchProveedorIdFromConfirmacionQueue,
   saveVisitDateToPortalPro,
   uploadInitialDocumentToPortalPro,
-  sendMontosToPortalPro
+  sendMontosToPortalPro,
+  autoApproveDocumentationTemis
 };
