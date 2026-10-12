@@ -61,7 +61,7 @@ module.exports = async (req, res) => {
     uploadResults.push({ type: 'temis_autoaprobacion', res: temisApproval });
 
     const responseMsg = isSegundaFase
-      ? `Documentación final cargada y validada autónomamente con éxito en Temis SGI para la OT ${wo}`
+      ? `Documentación final cargada y validada autónomamente; conformidad otorgada y OT pasada a estado Validado y Conforme para la OT ${wo}`
       : `Documentación inicial y cotización aprobadas, OT pasada a estado Terminado exitosamente en Temis para la OT ${wo}`;
 
     return res.status(200).json({
@@ -69,7 +69,7 @@ module.exports = async (req, res) => {
       message: responseMsg,
       results: uploadResults,
       temisApproval: temisApproval,
-      nuevoEstado: isSegundaFase ? 'Documentos Finales Validados' : 'Terminado'
+      nuevoEstado: isSegundaFase ? 'Validado y Conforme' : 'Terminado'
     });
 
   } catch (e) {

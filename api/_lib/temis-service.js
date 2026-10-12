@@ -695,7 +695,7 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
           documentosFinalesValidados: validadosCount,
           totalDocumentosFinales: finalDocsList.length,
           confResult: confResult.data || confResult.raw,
-          nuevoEstado: 'Documentos Finales Validados'
+          nuevoEstado: 'Validado y Conforme'
         });
       }
 

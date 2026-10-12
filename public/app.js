@@ -178,7 +178,17 @@
     const isSegundaFase = ot.fechas && ot.fechas !== '-' && isTerminadaOAprobada;
     state.isSegundaFase = isSegundaFase;
 
-    if (isSegundaFase) {
+    const isTotalmenteConforme = ot.estado && /validado y conforme/i.test(ot.estado);
+
+    if (isTotalmenteConforme) {
+      document.querySelector('#step-date h3').textContent = "2da Visita Conforme";
+      document.querySelector('#step-date .step-title span').textContent = "Atención secundaria autoaprobada";
+      elements.btnOpenDate.innerHTML = '<i data-lucide="check-circle"></i><span>2da Visita Aprobada</span>';
+      
+      document.querySelector('#step-doc h3').textContent = "Validado y Conforme";
+      document.querySelector('#step-doc .step-title span').textContent = "Documentación de cierre aprobada y conforme";
+      elements.btnOpenDoc.innerHTML = '<i data-lucide="check-circle-2"></i><span>Validado y Conforme</span>';
+    } else if (isSegundaFase) {
       document.querySelector('#step-date h3').textContent = "Fecha 2da Visita";
       document.querySelector('#step-date .step-title span').textContent = "Programación de atención secundaria";
       elements.btnOpenDate.innerHTML = '<i data-lucide="calendar-plus"></i><span>Ingresar Fecha 2da Visita</span>';
@@ -215,9 +225,17 @@
 
   function renderDetailTable(ot) {
     const statusText = ot.estado || '-';
+    let badgeClass = 'scheduled';
+    if (/validado y conforme|conforme/i.test(statusText)) {
+      badgeClass = 'conforme';
+    } else if (/terminad[oa]|aprobad[oa]|validado/i.test(statusText)) {
+      badgeClass = 'documented';
+    } else if (/pendiente|sin/i.test(statusText)) {
+      badgeClass = 'pending';
+    }
 
     elements.resultStatusBadge.textContent = statusText;
-    elements.resultStatusBadge.className = `badge-status scheduled`;
+    elements.resultStatusBadge.className = `badge-status ${badgeClass}`;
 
     elements.detailTableBody.innerHTML = `
       <tr>
@@ -228,7 +246,7 @@
         <td style="min-width: 180px;">${ot.agencia || '-'}</td>
         <td style="min-width: 130px;">${ot.fechaMaxAtencion || '-'}</td>
         <td style="min-width: 320px; white-space: normal;">${ot.detalle || '-'}</td>
-        <td style="min-width: 160px;"><span class="badge-status scheduled">${statusText}</span></td>
+        <td style="min-width: 160px;"><span class="badge-status ${badgeClass}">${statusText}</span></td>
         <td style="min-width: 130px;">${ot.fechaAsignacion || '-'}</td>
         <td style="min-width: 130px;">${ot.fechas || '-'}</td>
         <td style="min-width: 100px;"><span class="badge-priority ${String(ot.prioridad || 'Media').toLowerCase()}">${ot.prioridad || 'Media'}</span></td>
@@ -500,14 +518,15 @@
           // Activa inmediatamente el flujo de Segunda Fase en la interfaz
           selectOT(state.selectedOT);
         } else {
-          state.selectedOT.estado = data.nuevoEstado || 'Documentos Finales Validados';
-          state.selectedOT.subEstado = data.nuevoEstado || 'Documentos Finales Validados';
-          elements.displayDocText.textContent = 'Docs Finales Validados Autónomamente';
+          state.selectedOT.estado = data.nuevoEstado || 'Validado y Conforme';
+          state.selectedOT.subEstado = data.nuevoEstado || 'Validado y Conforme';
+          elements.displayDocText.textContent = 'Docs: Validado y Conforme';
           elements.docPreview.classList.remove('hidden');
 
           renderDetailTable(state.selectedOT);
+          selectOT(state.selectedOT);
           closeModal('modal-doc');
-          showToast(data.message || 'Documentación final validada autónomamente con éxito en Temis SGI', "success");
+          showToast(data.message || 'OT en estado Validado y Conforme exitosamente en Temis SGI', "success");
         }
       } else {
         showToast(data.message || "Error al transmitir a PortalPro/Temis", "error");

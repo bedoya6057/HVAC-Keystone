@@ -489,6 +489,13 @@ body {
 .badge-status.pending { background: var(--color-unprogrammed-bg); color: var(--brand-red); }
 .badge-status.scheduled { background: var(--color-programmed-bg); color: var(--accent-color); }
 .badge-status.documented { background: var(--color-executed-bg); color: var(--color-executed); }
+.badge-status.conforme,
+.badge-status.validado {
+  background: rgba(16, 185, 129, 0.15);
+  color: #047857;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-weight: 800;
+}
 
 /* Buttons */
 .btn-primary,
