@@ -165,9 +165,10 @@
     elements.stepDoc.classList.remove('disabled');
     elements.btnOpenDoc.disabled = false;
 
-    // Verificar si es segunda fase (aprobada y ya con fecha inicial)
-    const isAprobada = (ot.estado && /aprobad[oa]/i.test(ot.estado)) || (ot.subEstado && /aprobad[oa]/i.test(ot.subEstado));
-    const isSegundaFase = ot.fechas && ot.fechas !== '-' && isAprobada;
+    // Verificar si es segunda fase (aprobada/terminada y ya con fecha inicial)
+    const isTerminadaOAprobada = (ot.estado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.estado)) ||
+                                 (ot.subEstado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.subEstado));
+    const isSegundaFase = ot.fechas && ot.fechas !== '-' && isTerminadaOAprobada;
     state.isSegundaFase = isSegundaFase;
 
     if (isSegundaFase) {
@@ -302,14 +303,14 @@
         const formattedDisplay = `${parts[2]}/${parts[1]}/${parts[0]}`;
 
         state.selectedOT.fechas = formattedDisplay;
-        state.selectedOT.estado = `Fecha Visita Aprobada (${formattedDisplay})`;
+        state.selectedOT.estado = state.isSegundaFase ? `Fecha 2da Visita Asignada (${formattedDisplay})` : `Fecha Visita Aprobada (${formattedDisplay})`;
 
-        elements.displayDateText.textContent = `Visita Aprobada: ${formattedDisplay}`;
+        elements.displayDateText.textContent = state.isSegundaFase ? `2da Visita: ${formattedDisplay}` : `Visita Aprobada: ${formattedDisplay}`;
         elements.datePreview.classList.remove('hidden');
 
         renderDetailTable(state.selectedOT);
         closeModal('modal-date');
-        showToast(res.message || `Fecha ${formattedDisplay} guardada en PortalPro y autoaprobada en Temis`, "success");
+        showToast(res.message || (state.isSegundaFase ? `Fecha de 2da visita ${formattedDisplay} registrada y autoaprobada en Temis` : `Fecha ${formattedDisplay} guardada en PortalPro y autoaprobada en Temis`), "success");
       } else {
         showToast(res.message || "Error al guardar en PortalPro", "error");
       }
@@ -408,14 +409,27 @@
 
       if (data.success) {
         state.selectedOT.doc = `${docInicialFile.name} + ${cotizacionFile.name}`;
-        state.selectedOT.estado = state.isSegundaFase ? 'Documentos Finales Aprobados' : 'Cotización Aprobada';
 
-        elements.displayDocText.textContent = state.isSegundaFase ? 'Docs Finales Aprobados' : 'Informe + Cotización Aprobados';
-        elements.docPreview.classList.remove('hidden');
+        if (!state.isSegundaFase) {
+          state.selectedOT.estado = data.nuevoEstado || 'Terminado';
+          state.selectedOT.subEstado = data.nuevoEstado || 'Terminado';
+          elements.displayDocText.textContent = `Informe + Cotización Aprobados (${state.selectedOT.estado})`;
+          elements.docPreview.classList.remove('hidden');
 
-        renderDetailTable(state.selectedOT);
-        closeModal('modal-doc');
-        showToast(data.message || (state.isSegundaFase ? 'Documentos finales autoaprobados exitosamente en Temis' : 'Documentación autoaprobada exitosamente en Temis SGI'), "success");
+          closeModal('modal-doc');
+          showToast(data.message || 'Documentación aprobada y OT en estado Terminado. Ahora puede asignar la 2da visita y subir documentos finales.', "success");
+
+          // Activa inmediatamente el flujo de Segunda Fase en la interfaz
+          selectOT(state.selectedOT);
+        } else {
+          state.selectedOT.estado = 'Documentos Finales Aprobados';
+          elements.displayDocText.textContent = 'Docs Finales Aprobados';
+          elements.docPreview.classList.remove('hidden');
+
+          renderDetailTable(state.selectedOT);
+          closeModal('modal-doc');
+          showToast(data.message || 'Documentos finales autoaprobados exitosamente en Temis', "success");
+        }
       } else {
         showToast(data.message || "Error al transmitir a PortalPro/Temis", "error");
       }

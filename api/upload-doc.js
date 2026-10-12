@@ -50,9 +50,10 @@ module.exports = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Documentación cargada en PortalPro y autoaprobada exitosamente en Temis SGI para la OT ${wo}`,
+      message: `Documentación aprobada y OT pasada a estado Terminado exitosamente en Temis para la OT ${wo}`,
       results: uploadResults,
-      temisApproval: temisApproval
+      temisApproval: temisApproval,
+      nuevoEstado: 'Terminado'
     });
 
   } catch (e) {

@@ -630,12 +630,34 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
 
       console.log('📌 Resultado ConfirmarAprobacionCotizacionCliente:', aprobResult.raw);
 
+      // 5. Llevar a estado Terminado en Temis SGI
+      console.log(`🏁 Transicionando OT a estado Terminado en Temis SGI...`);
+      const fechaHoy = new Date().toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+      const ejecResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId,
+        'obj[FechaInicioEjecucion]': fechaHoy,
+        'obj[FechaFinEjecucion]': fechaHoy,
+        'obj[HoraInicioEjecucion]': '09:00:00',
+        'obj[HoraFinEjecucion]': '18:00:00',
+        'obj[FlagFechaEjecucion]': 'true'
+      });
+      console.log('📌 Resultado IngresafechaEjecucion:', ejecResult.raw);
+
+      const confResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarConformidadOT', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+      console.log('📌 Resultado ConfirmarConformidadOT (Terminado):', confResult.raw);
+
       resolve({
         success: true,
         documentosAprobados: docsList.length,
         montoResult: montoResult.data,
         subEstadoResult: subEstadoResult.data,
-        aprobResult: aprobResult.data
+        aprobResult: aprobResult.data,
+        ejecResult: ejecResult.data,
+        confResult: confResult.data,
+        nuevoEstado: 'Terminado'
       });
 
     } catch (e) {
