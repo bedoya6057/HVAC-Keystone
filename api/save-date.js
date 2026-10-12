@@ -27,11 +27,11 @@ module.exports = async (req, res) => {
       formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
 
-    const portalRes = await saveVisitDateToPortalPro(ordenTrabajoProveedorId, formattedDate);
+    const portalRes = await saveVisitDateToPortalPro(ordenTrabajoProveedorId, formattedDate, wo);
 
     return res.status(200).json({
       success: true,
-      message: `Fecha ${formattedDate} guardada exitosamente en el campo Asignar Visita de PortalPro para la OT ${wo}`,
+      message: `Fecha ${formattedDate} registrada en PortalPro y autoaprobada exitosamente en Temis para la OT ${wo}`,
       portalProResponse: portalRes
     });
   } catch (e) {

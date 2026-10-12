@@ -281,7 +281,7 @@
     if (!state.selectedOT) return;
 
     elements.btnSaveDateModal.disabled = true;
-    elements.btnSaveDateModal.textContent = "Guardando en PortalPro...";
+    elements.btnSaveDateModal.textContent = "Guardando y autoaprobando en Temis...";
 
     fetch('/api/save-date', {
       method: 'POST',
@@ -302,14 +302,14 @@
         const formattedDisplay = `${parts[2]}/${parts[1]}/${parts[0]}`;
 
         state.selectedOT.fechas = formattedDisplay;
-        state.selectedOT.estado = `Fecha Visita Asignada (${formattedDisplay})`;
+        state.selectedOT.estado = `Fecha Visita Aprobada (${formattedDisplay})`;
 
-        elements.displayDateText.textContent = `Visita: ${formattedDisplay}`;
+        elements.displayDateText.textContent = `Visita Aprobada: ${formattedDisplay}`;
         elements.datePreview.classList.remove('hidden');
 
         renderDetailTable(state.selectedOT);
         closeModal('modal-date');
-        showToast(`Fecha ${formattedDisplay} guardada exitosamente en PortalPro`, "success");
+        showToast(res.message || `Fecha ${formattedDisplay} guardada en PortalPro y autoaprobada en Temis`, "success");
       } else {
         showToast(res.message || "Error al guardar en PortalPro", "error");
       }

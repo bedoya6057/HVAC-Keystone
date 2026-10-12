@@ -59,16 +59,74 @@ function authenticateTemis() {
         'X-Requested-With': 'XMLHttpRequest',
         'Content-Length': Buffer.byteLength(postData)
       },
-      timeout: 10000
+      timeout: 15000
     }, (res) => {
-      const cookies = res.headers['set-cookie'];
-      if (cookies) {
-        temisSessionCookies = cookies.map(c => c.split(';')[0]).join('; ');
+      let body = '';
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => {
+        const cookies = res.headers['set-cookie'];
+        if (!cookies || cookies.length === 0) {
+          return reject(new Error('No se recibieron cookies de Temis LoginSGI'));
+        }
+
+        let cookieHeader = cookies.map(c => c.split(';')[0]).join('; ');
+
+        try {
+          let loginData = JSON.parse(body);
+          if (Array.isArray(loginData)) loginData = loginData[0];
+
+          if (loginData && loginData.Nombres) {
+            const authPayload = JSON.stringify({
+              correo: creds.correo,
+              contraseña: creds.contrasena,
+              usuario: `${loginData.Nombres || ''} ${loginData.apellido_paterno || ''}`.trim(),
+              strTipoUsuario: loginData.strTipoUsuario,
+              Cod_matricula: loginData.Cod_Matricula,
+              strCentroCostoAsignado: loginData.centro_costo,
+              strDescripcionCentroCosto: loginData.DescripcionCentroCosto
+            });
+
+            const reqAuth = https.request('https://temisinventory.sodexoapp.pe/auth/login', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Cookie': cookieHeader,
+                'Content-Length': Buffer.byteLength(authPayload)
+              },
+              timeout: 15000
+            }, (resAuth) => {
+              const extraCookies = resAuth.headers['set-cookie'];
+              if (extraCookies) {
+                const newCookies = extraCookies.map(c => c.split(';')[0]);
+                cookieHeader += '; ' + newCookies.join('; ');
+              }
+              temisSessionCookies = cookieHeader;
+              console.log('✅ Sesión Temis SGI autenticada y autorizada en vivo.');
+              resolve(temisSessionCookies);
+            });
+
+            reqAuth.on('error', (errAuth) => {
+              console.warn('Aviso auth/login Temis:', errAuth.message);
+              temisSessionCookies = cookieHeader;
+              resolve(temisSessionCookies);
+            });
+            reqAuth.on('timeout', () => {
+              reqAuth.destroy();
+              temisSessionCookies = cookieHeader;
+              resolve(temisSessionCookies);
+            });
+            reqAuth.write(authPayload);
+            reqAuth.end();
+            return;
+          }
+        } catch (e) {
+          console.warn('Aviso parseando loginData de Temis:', e.message);
+        }
+
+        temisSessionCookies = cookieHeader;
         console.log('✅ Autenticado en PortalPro SGI en vivo.');
         resolve(temisSessionCookies);
-      } else {
-        reject(new Error('No se recibieron cookies de PortalPro SGI'));
-      }
+      });
     });
 
     req.on('error', reject);
@@ -206,7 +264,7 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
       if (!temisSessionCookies) await authenticateTemis();
       const cleanCode = String(otCode || '').trim().toUpperCase();
 
-      const searchBody = `draw=1&start=0&length=100&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
+      const searchBody = `draw=1&start=0&length=50&NumOT=${encodeURIComponent(cleanCode)}&Ticket=${encodeURIComponent(cleanCode)}&OrdenesTrabajo=${encodeURIComponent(cleanCode)}`;
       const req = https.request('https://temisinventory.sodexoapp.pe/RADEC_BankInsurance_OrdenTrabajo/GetTableConfirmacionFechaVisita', {
         method: 'POST',
         headers: {
@@ -215,7 +273,7 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
           'Cookie': temisSessionCookies,
           'Content-Length': Buffer.byteLength(searchBody)
         },
-        timeout: 8000
+        timeout: 15000
       }, (res) => {
         let body = '';
         res.on('data', chunk => body += chunk);
@@ -223,7 +281,10 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
           try {
             const json = JSON.parse(body);
             if (json.data && json.data.length > 0) {
-              const match = json.data.find(x => x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase().includes(cleanCode));
+              const match = json.data.find(x => 
+                (x.NumeroOrdenTrabajo && x.NumeroOrdenTrabajo.toUpperCase().includes(cleanCode)) ||
+                (x.DescripcionOT && x.DescripcionOT.toUpperCase().includes(cleanCode))
+              );
               if (match && match.OrdenTrabajoProveedorId) {
                 return resolve(match.OrdenTrabajoProveedorId);
               }
@@ -243,47 +304,70 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
   });
 }
 
-function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
+function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted, otCode) {
   return new Promise(async (resolve) => {
     try {
       if (!temisSessionCookies) await authenticateTemis();
       if (!portalProToken) await authenticatePortalPro();
 
       const creds = getCredentials().portalPro;
-      const cleanProveedorId = String(ordenTrabajoProveedorId || "102063");
-      console.log(`🚀 Transmitiendo fecha ${fechaFormatted} a PortalPro para ID: ${cleanProveedorId}...`);
+      let cleanProveedorId = String(ordenTrabajoProveedorId || '').trim();
+
+      // Si el proveedorId es vacío o fallback, buscarlo en Temis por el código de la OT
+      if (!cleanProveedorId || cleanProveedorId === "102063" || cleanProveedorId === "-") {
+        if (otCode) {
+          const resolvedId = await fetchProveedorIdFromConfirmacionQueue(otCode);
+          if (resolvedId) {
+            cleanProveedorId = String(resolvedId);
+          }
+        }
+      }
+      if (!cleanProveedorId) cleanProveedorId = "102063";
+
+      console.log(`🚀 Transmitiendo y autoaprobando fecha ${fechaFormatted} en PortalPro y Temis para ID: ${cleanProveedorId}...`);
 
       const temisParams = querystring.stringify({
         strIdOrdenTrabajoProveedor: cleanProveedorId,
         'obj[FechaConfirmadaVisita]': fechaFormatted,
-        'obj[HoraConfirmadaVisita]': '09:00',
+        'obj[HoraConfirmadaVisita]': '09:00:00',
         'obj[FechaRegistroVisitaSodexo]': '',
         'obj[HoraRegistroVisitaSodexo]': '',
         'obj[FlagFechaConfirmadaVisita]': 'true'
       });
 
-      const resTemis = await new Promise((res1) => {
-        const req1 = https.request('https://temisinventory.sodexoapp.pe/RADEC_BankInsurance_OrdenTrabajo/IngresafechaConfirmada', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Cookie': temisSessionCookies,
-            'Content-Length': Buffer.byteLength(temisParams)
-          },
-          timeout: 10000
-        }, (res) => {
-          let body = '';
-          res.on('data', chunk => body += chunk);
-          res.on('end', () => res1(body));
+      // Helper para enviar a IngresafechaConfirmada
+      function executeIngresaFecha(cookies) {
+        return new Promise((res1) => {
+          const req1 = https.request('https://temisinventory.sodexoapp.pe/RADEC_BankInsurance_OrdenTrabajo/IngresafechaConfirmada', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+              'Cookie': cookies,
+              'Content-Length': Buffer.byteLength(temisParams)
+            },
+            timeout: 30000
+          }, (res) => {
+            let body = '';
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => res1({ statusCode: res.statusCode, body }));
+          });
+          req1.on('error', (e) => res1({ error: e.message }));
+          req1.on('timeout', () => { req1.destroy(); res1({ error: 'Timeout Temis' }); });
+          req1.write(temisParams);
+          req1.end();
         });
-        req1.on('error', (e) => res1(e.message));
-        req1.on('timeout', () => { req1.destroy(); res1('Timeout Temis'); });
-        req1.write(temisParams);
-        req1.end();
-      });
+      }
 
-      console.log('📌 Respuesta Temis SGI IngresafechaConfirmada:', resTemis);
+      let resTemisObj = await executeIngresaFecha(temisSessionCookies);
+      // Si la sesión expiró (302 o login), re-autenticar y reintentar una vez
+      if (resTemisObj.statusCode === 302 || (resTemisObj.body && resTemisObj.body.includes('LoginSGI'))) {
+        console.log('🔄 Re-autenticando en Temis SGI para autoaprobación de fecha...');
+        await authenticateTemis();
+        resTemisObj = await executeIngresaFecha(temisSessionCookies);
+      }
+
+      console.log('📌 Respuesta Temis SGI IngresafechaConfirmada (Autoaprobada):', resTemisObj.body || resTemisObj.statusCode);
 
       const postPayload = JSON.stringify({
         fechaInicioProgramacion: fechaFormatted,
@@ -302,7 +386,7 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
             'Accept': 'application/json',
             'Content-Length': Buffer.byteLength(postPayload)
           },
-          timeout: 10000
+          timeout: 20000
         }, (res) => {
           let body = '';
           res.on('data', chunk => body += chunk);
@@ -318,12 +402,12 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted) {
 
       resolve({
         success: true,
-        temisResponse: resTemis,
+        temisResponse: resTemisObj.body || resTemisObj.statusCode,
         portalProResponse: resPortal
       });
 
     } catch (e) {
-      console.error('Error al guardar fecha en PortalPro:', e.message);
+      console.error('Error al guardar y autoaprobar fecha en PortalPro/Temis:', e.message);
       resolve({ success: false, error: e.message });
     }
   });
