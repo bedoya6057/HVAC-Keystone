@@ -38,6 +38,13 @@
     docModalOtId: document.getElementById('doc-modal-ot-id'),
     inputDocInicial: document.getElementById('input-doc-inicial'),
     inputDocCotizacion: document.getElementById('input-doc-cotizacion'),
+    camposMontos: document.getElementById('campos-montos'),
+    camposMontosExtra: document.getElementById('campos-montos-extra'),
+    labelDocInicial: document.getElementById('label-doc-inicial'),
+    labelDocCotizacion: document.getElementById('label-doc-cotizacion'),
+    modalDocTitle: document.querySelector('#modal-doc h3'),
+    modalDateTitle: document.querySelector('#modal-date h3'),
+    inputDateLabel: document.querySelector('#modal-date label'),
 
     montosMoneda: document.getElementById('montos-moneda'),
     montosTotal: document.getElementById('montos-total'),
@@ -173,20 +180,20 @@
 
     if (isSegundaFase) {
       document.querySelector('#step-date h3').textContent = "Fecha 2da Visita";
-      document.querySelector('#step-date .step-title span').textContent = "ProgramaciÃ³n de atenciÃ³n secundaria";
+      document.querySelector('#step-date .step-title span').textContent = "Programación de atención secundaria";
       elements.btnOpenDate.innerHTML = '<i data-lucide="calendar-plus"></i><span>Ingresar Fecha 2da Visita</span>';
       
-      document.querySelector('#step-doc h3').textContent = "DocumentaciÃ³n Final";
+      document.querySelector('#step-doc h3').textContent = "Documentación Final";
       document.querySelector('#step-doc .step-title span').textContent = "Adjuntar informe final y documentos de cierre";
       elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Documentos Finales</span>';
     } else {
       document.querySelector('#step-date h3').textContent = "Fecha Visita";
-      document.querySelector('#step-date .step-title span').textContent = "ProgramaciÃ³n de atenciÃ³n";
+      document.querySelector('#step-date .step-title span').textContent = "Programación de atención";
       elements.btnOpenDate.innerHTML = '<i data-lucide="calendar-plus"></i><span>Ingresar Fecha Visita</span>';
       
-      document.querySelector('#step-doc h3').textContent = "Informe Inicial y CotizaciÃ³n";
-      document.querySelector('#step-doc .step-title span').textContent = "Adjuntar informe inicial, cotizaciÃ³n y montos";
-      elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Informe Inicial y CotizaciÃ³n</span>';
+      document.querySelector('#step-doc h3').textContent = "Informe Inicial y Cotización";
+      document.querySelector('#step-doc .step-title span').textContent = "Adjuntar informe inicial, cotización y montos";
+      elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Informe Inicial y Cotización</span>';
     }
 
     if (ot.fechas && ot.fechas !== '-') {
@@ -248,6 +255,17 @@
 
   function openModal(id) {
     if (!state.selectedOT) return;
+    if (id === 'modal-date') {
+      if (elements.modalDateTitle) {
+        elements.modalDateTitle.textContent = state.isSegundaFase ? "Ingresar Fecha 2da Visita" : "Ingresar Fecha Visita";
+      }
+      if (elements.inputDateLabel) {
+        elements.inputDateLabel.textContent = state.isSegundaFase ? "Fecha de 2da Visita (Ejecución)" : "Fecha de Visita";
+      }
+      if (elements.btnSaveDateModal) {
+        elements.btnSaveDateModal.textContent = state.isSegundaFase ? "Guardar y Autoaprobar 2da Visita" : "Guardar Fecha";
+      }
+    }
     document.getElementById(id).classList.remove('hidden');
   }
 
@@ -256,6 +274,53 @@
     if (elements.docModalOtId) {
       elements.docModalOtId.textContent = `(${state.selectedOT.wo})`;
     }
+
+    if (state.isSegundaFase) {
+      if (elements.modalDocTitle) {
+        elements.modalDocTitle.innerHTML = `Documentación Final <span id="doc-modal-ot-id" style="color: var(--accent-color);">(${state.selectedOT.wo})</span>`;
+      }
+      if (elements.labelDocInicial) {
+        elements.labelDocInicial.innerHTML = `Informe Final <span style="color: #ef4444;">*</span>`;
+      }
+      if (elements.labelDocCotizacion) {
+        elements.labelDocCotizacion.innerHTML = `Acta de Conformidad / Liquidación <span style="color: #ef4444;">*</span>`;
+      }
+      if (elements.camposMontos) elements.camposMontos.style.display = 'none';
+      if (elements.camposMontosExtra) elements.camposMontosExtra.style.display = 'none';
+
+      if (elements.montosMoneda) elements.montosMoneda.removeAttribute('required');
+      if (elements.montosTotal) elements.montosTotal.removeAttribute('required');
+      if (elements.montosSinIgv) elements.montosSinIgv.removeAttribute('required');
+      if (elements.montosManoObra) elements.montosManoObra.removeAttribute('required');
+      if (elements.montosRepuestos) elements.montosRepuestos.removeAttribute('required');
+
+      if (elements.btnSaveDocModal) {
+        elements.btnSaveDocModal.innerHTML = `<i data-lucide="shield-check"></i> Subir y Validar Autónomamente`;
+      }
+    } else {
+      if (elements.modalDocTitle) {
+        elements.modalDocTitle.innerHTML = `Informe Inicial y Cotización <span id="doc-modal-ot-id" style="color: var(--accent-color);">(${state.selectedOT.wo})</span>`;
+      }
+      if (elements.labelDocInicial) {
+        elements.labelDocInicial.innerHTML = `Informe Inicial <span style="color: #ef4444;">*</span>`;
+      }
+      if (elements.labelDocCotizacion) {
+        elements.labelDocCotizacion.innerHTML = `Cotización <span style="color: #ef4444;">*</span>`;
+      }
+      if (elements.camposMontos) elements.camposMontos.style.display = 'flex';
+      if (elements.camposMontosExtra) elements.camposMontosExtra.style.display = 'flex';
+
+      if (elements.montosMoneda) elements.montosMoneda.setAttribute('required', 'required');
+      if (elements.montosTotal) elements.montosTotal.setAttribute('required', 'required');
+      if (elements.montosSinIgv) elements.montosSinIgv.setAttribute('required', 'required');
+      if (elements.montosManoObra) elements.montosManoObra.setAttribute('required', 'required');
+      if (elements.montosRepuestos) elements.montosRepuestos.setAttribute('required', 'required');
+
+      if (elements.btnSaveDocModal) {
+        elements.btnSaveDocModal.innerHTML = `<i data-lucide="save"></i> Guardar`;
+      }
+    }
+
     // Reset form
     if (elements.montosMoneda) elements.montosMoneda.value = '';
     if (elements.inputDocInicial) elements.inputDocInicial.value = '';
@@ -265,6 +330,7 @@
     if (elements.montosManoObra) elements.montosManoObra.value = '';
     if (elements.montosRepuestos) elements.montosRepuestos.value = '';
 
+    updateIcons();
     openModal('modal-doc');
   }
 
@@ -281,8 +347,11 @@
 
     if (!state.selectedOT) return;
 
+    const isSegunda = !!state.isSegundaFase;
     elements.btnSaveDateModal.disabled = true;
-    elements.btnSaveDateModal.textContent = "Guardando y autoaprobando en Temis...";
+    elements.btnSaveDateModal.textContent = isSegunda
+      ? "Guardando y autoaprobando 2da visita en Temis..."
+      : "Guardando y autoaprobando en Temis...";
 
     fetch('/api/save-date', {
       method: 'POST',
@@ -290,35 +359,42 @@
       body: JSON.stringify({
         wo: state.selectedOT.wo,
         fechaVisita: d,
-        ordenTrabajoProveedorId: state.selectedOT.ordenTrabajoProveedorId || "102063"
+        ordenTrabajoProveedorId: state.selectedOT.ordenTrabajoProveedorId || "102063",
+        isSegundaVisita: isSegunda
       })
     })
     .then(res => res.json())
     .then(res => {
       elements.btnSaveDateModal.disabled = false;
-      elements.btnSaveDateModal.textContent = "Guardar Fecha";
+      elements.btnSaveDateModal.textContent = isSegunda ? "Guardar y Autoaprobar 2da Visita" : "Guardar Fecha";
 
       if (res.success) {
         const parts = d.split('-');
         const formattedDisplay = `${parts[2]}/${parts[1]}/${parts[0]}`;
 
         state.selectedOT.fechas = formattedDisplay;
-        state.selectedOT.estado = state.isSegundaFase ? `Fecha 2da Visita Asignada (${formattedDisplay})` : `Fecha Visita Aprobada (${formattedDisplay})`;
+        state.selectedOT.estado = isSegunda 
+          ? `2da Visita Autoaprobada (${formattedDisplay})` 
+          : `Fecha Visita Aprobada (${formattedDisplay})`;
 
-        elements.displayDateText.textContent = state.isSegundaFase ? `2da Visita: ${formattedDisplay}` : `Visita Aprobada: ${formattedDisplay}`;
+        elements.displayDateText.textContent = isSegunda 
+          ? `2da Visita: ${formattedDisplay}` 
+          : `Visita Aprobada: ${formattedDisplay}`;
         elements.datePreview.classList.remove('hidden');
 
         renderDetailTable(state.selectedOT);
         closeModal('modal-date');
-        showToast(res.message || (state.isSegundaFase ? `Fecha de 2da visita ${formattedDisplay} registrada y autoaprobada en Temis` : `Fecha ${formattedDisplay} guardada en PortalPro y autoaprobada en Temis`), "success");
+        showToast(res.message || (isSegunda 
+          ? `Fecha de 2da visita ${formattedDisplay} guardada y autoaprobada en Temis` 
+          : `Fecha ${formattedDisplay} guardada en PortalPro y autoaprobada en Temis`), "success");
       } else {
         showToast(res.message || "Error al guardar en PortalPro", "error");
       }
     })
     .catch(err => {
       elements.btnSaveDateModal.disabled = false;
-      elements.btnSaveDateModal.textContent = "Guardar Fecha";
-      console.error("Error guardando fecha en PortalPro:", err);
+      elements.btnSaveDateModal.textContent = isSegunda ? "Guardar y Autoaprobar 2da Visita" : "Guardar Fecha";
+      console.error("Error guardando fecha en PortalPro/Temis:", err);
       showToast("Error de conexión al guardar la fecha en PortalPro", "error");
     });
   }
@@ -341,7 +417,7 @@
     if (!state.isSegundaFase) {
       moneda = elements.montosMoneda ? elements.montosMoneda.value : '';
       if (!moneda) {
-        showToast("Por favor, selecciona una moneda (Soles / DÃ³lares)", "warning");
+        showToast("Por favor, selecciona una moneda (Soles / Dólares)", "warning");
         return;
       }
     }
@@ -354,7 +430,7 @@
 
     const cotizacionFile = elements.inputDocCotizacion ? elements.inputDocCotizacion.files[0] : null;
     if (!cotizacionFile) {
-      showToast(state.isSegundaFase ? "Por favor, adjunta el Acta" : "Por favor, adjunta el archivo de CotizaciÃ³n", "warning");
+      showToast(state.isSegundaFase ? "Por favor, adjunta el Acta de Conformidad" : "Por favor, adjunta el archivo de Cotización", "warning");
       return;
     }
 
@@ -365,13 +441,13 @@
       mRepuestos = elements.montosRepuestos ? elements.montosRepuestos.value : '';
 
       if (!mTotal || !mSinIgv || !mManoObra || !mRepuestos) {
-        showToast("Por favor, completa todos los campos de montos de cotizaciÃ³n", "warning");
+        showToast("Por favor, completa todos los campos de montos de cotización", "warning");
         return;
       }
     }
 
     elements.btnSaveDocModal.disabled = true;
-    elements.btnSaveDocModal.innerHTML = '<i data-lucide="loader-2"></i> Enviando y autoaprobando en Temis...';
+    elements.btnSaveDocModal.innerHTML = `<i data-lucide="loader-2"></i> ${state.isSegundaFase ? 'Validando autónomamente en Temis...' : 'Enviando y autoaprobando en Temis...'}`;
     updateIcons();
 
     try {
@@ -404,7 +480,9 @@
       const data = await res.json();
 
       elements.btnSaveDocModal.disabled = false;
-      elements.btnSaveDocModal.innerHTML = '<i data-lucide="save"></i> Guardar';
+      elements.btnSaveDocModal.innerHTML = state.isSegundaFase 
+        ? '<i data-lucide="shield-check"></i> Subir y Validar Autónomamente' 
+        : '<i data-lucide="save"></i> Guardar';
       updateIcons();
 
       if (data.success) {
@@ -417,25 +495,28 @@
           elements.docPreview.classList.remove('hidden');
 
           closeModal('modal-doc');
-          showToast(data.message || 'Documentación aprobada y OT en estado Terminado. Ahora puede asignar la 2da visita y subir documentos finales.', "success");
+          showToast(data.message || 'Documentación inicial aprobada y OT en estado Terminado. Ahora puede asignar la 2da visita y subir documentos finales.', "success");
 
           // Activa inmediatamente el flujo de Segunda Fase en la interfaz
           selectOT(state.selectedOT);
         } else {
-          state.selectedOT.estado = 'Documentos Finales Aprobados';
-          elements.displayDocText.textContent = 'Docs Finales Aprobados';
+          state.selectedOT.estado = data.nuevoEstado || 'Documentos Finales Validados';
+          state.selectedOT.subEstado = data.nuevoEstado || 'Documentos Finales Validados';
+          elements.displayDocText.textContent = 'Docs Finales Validados Autónomamente';
           elements.docPreview.classList.remove('hidden');
 
           renderDetailTable(state.selectedOT);
           closeModal('modal-doc');
-          showToast(data.message || 'Documentos finales autoaprobados exitosamente en Temis', "success");
+          showToast(data.message || 'Documentación final validada autónomamente con éxito en Temis SGI', "success");
         }
       } else {
         showToast(data.message || "Error al transmitir a PortalPro/Temis", "error");
       }
     } catch (err) {
       elements.btnSaveDocModal.disabled = false;
-      elements.btnSaveDocModal.innerHTML = '<i data-lucide="save"></i> Guardar';
+      elements.btnSaveDocModal.innerHTML = state.isSegundaFase 
+        ? '<i data-lucide="shield-check"></i> Subir y Validar Autónomamente' 
+        : '<i data-lucide="save"></i> Guardar';
       updateIcons();
       console.error("Error transmitiendo archivos a PortalPro:", err);
       showToast("Error de conexión al transmitir los archivos a PortalPro", "error");

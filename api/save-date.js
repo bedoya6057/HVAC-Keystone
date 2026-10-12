@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
 
   try {
     const payload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { wo, fechaVisita, ordenTrabajoProveedorId } = payload || {};
+    const { wo, fechaVisita, ordenTrabajoProveedorId, isSegundaVisita } = payload || {};
 
     if (!fechaVisita) {
       return res.status(400).json({ success: false, message: 'La fecha de visita es requerida' });
@@ -27,11 +27,16 @@ module.exports = async (req, res) => {
       formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
 
-    const portalRes = await saveVisitDateToPortalPro(ordenTrabajoProveedorId, formattedDate, wo);
+    const portalRes = await saveVisitDateToPortalPro(ordenTrabajoProveedorId, formattedDate, wo, !!isSegundaVisita);
+
+    const successMessage = isSegundaVisita
+      ? `Fecha de 2da visita ${formattedDate} registrada y autoaprobada exitosamente en Temis para la OT ${wo}`
+      : `Fecha ${formattedDate} registrada en PortalPro y autoaprobada exitosamente en Temis para la OT ${wo}`;
 
     return res.status(200).json({
       success: true,
-      message: `Fecha ${formattedDate} registrada en PortalPro y autoaprobada exitosamente en Temis para la OT ${wo}`,
+      message: successMessage,
+      isSegundaVisita: !!isSegundaVisita,
       portalProResponse: portalRes
     });
   } catch (e) {
