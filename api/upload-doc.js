@@ -15,10 +15,15 @@ module.exports = async (req, res) => {
 
   try {
     const payload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { ordenTrabajoProveedorId, wo, fileData, fileName, cotizacionData, cotizacionFileName, montos, isSegundaFase } = payload || {};
+    const { ordenTrabajoProveedorId, wo, fileData, fileName, cotizacionData, cotizacionFileName, montos, isSegundaFase, fechaPrimeraVisita } = payload || {};
 
     const cleanProveedorId = ordenTrabajoProveedorId || "102063";
     let uploadResults = [];
+
+    const parsedMontoTotal = montos && montos.montoTotal !== undefined && montos.montoTotal !== ''
+      ? parseFloat(montos.montoTotal)
+      : 0;
+    const isMontoCero = !isSegundaFase && (isNaN(parsedMontoTotal) || parsedMontoTotal === 0);
 
     // 1. Archivo 1: Informe Inicial (tipo 1) o Informe Final (tipo 3)
     if (fileData && fileName) {
@@ -29,9 +34,12 @@ module.exports = async (req, res) => {
       const docRes1 = await uploadInitialDocumentToPortalPro(cleanProveedorId, tipoDoc1, fileName, fileBuffer);
       uploadResults.push({ type: isSegundaFase ? 'portalpro_informe_final' : 'portalpro_informe_inicial', res: docRes1 });
 
-      if (isSegundaFase) {
-        const temisDoc1 = await uploadDocumentToTemis(cleanProveedorId, fileName, fileBuffer, 'finales');
-        uploadResults.push({ type: 'temis_informe_final', res: temisDoc1 });
+      const temisDoc1 = await uploadDocumentToTemis(cleanProveedorId, fileName, fileBuffer, isSegundaFase ? 'finales' : 'iniciales');
+      uploadResults.push({ type: 'temis_doc_1', res: temisDoc1 });
+
+      if (isMontoCero) {
+        const temisDocFinal1 = await uploadDocumentToTemis(cleanProveedorId, fileName, fileBuffer, 'finales');
+        uploadResults.push({ type: 'temis_doc_final_1', res: temisDocFinal1 });
       }
     }
 
@@ -44,32 +52,48 @@ module.exports = async (req, res) => {
       const docRes2 = await uploadInitialDocumentToPortalPro(cleanProveedorId, tipoDoc2, cotizacionFileName, cotBuffer);
       uploadResults.push({ type: isSegundaFase ? 'portalpro_acta_conformidad' : 'portalpro_cotizacion', res: docRes2 });
 
-      if (isSegundaFase) {
-        const temisDoc2 = await uploadDocumentToTemis(cleanProveedorId, cotizacionFileName, cotBuffer, 'finales');
-        uploadResults.push({ type: 'temis_acta_conformidad', res: temisDoc2 });
+      const temisDoc2 = await uploadDocumentToTemis(cleanProveedorId, cotizacionFileName, cotBuffer, isSegundaFase ? 'finales' : 'iniciales');
+      uploadResults.push({ type: 'temis_doc_2', res: temisDoc2 });
+
+      if (isMontoCero) {
+        const temisDocFinal2 = await uploadDocumentToTemis(cleanProveedorId, cotizacionFileName, cotBuffer, 'finales');
+        uploadResults.push({ type: 'temis_doc_final_2', res: temisDocFinal2 });
       }
     }
 
-    // 3. Montos de cotización (solo en fase 1 si vienen datos)
-    if (!isSegundaFase && montos && montos.montoTotal) {
+    // 3. Montos de cotización (incluso si es 0.00 en fase 1)
+    if (!isSegundaFase && montos && montos.montoTotal !== undefined && montos.montoTotal !== '') {
       const montosRes = await sendMontosToPortalPro(cleanProveedorId, montos);
       uploadResults.push({ type: 'montos', res: montosRes });
     }
 
     // 4. Autoaprobación autónoma en Temis SGI
-    const temisApproval = await autoApproveDocumentationTemis(cleanProveedorId, montos, !!isSegundaFase);
+    const temisApproval = await autoApproveDocumentationTemis(cleanProveedorId, montos, !!isSegundaFase, fechaPrimeraVisita);
     uploadResults.push({ type: 'temis_autoaprobacion', res: temisApproval });
 
-    const responseMsg = isSegundaFase
-      ? `Documentación final cargada y validada autónomamente; conformidad otorgada y OT pasada a estado Validado y Conforme para la OT ${wo}`
-      : `Documentación inicial y cotización aprobadas, OT pasada a estado Terminado exitosamente en Temis para la OT ${wo}`;
+    let responseMsg = '';
+    let nuevoEstado = 'Terminado';
+
+    if (isSegundaFase) {
+      responseMsg = `Documentación final cargada y validada autónomamente; conformidad otorgada y OT pasada a estado Validado y Conforme para la OT ${wo}`;
+      nuevoEstado = 'Validado y Conforme';
+    } else if (isMontoCero) {
+      const fechaUsada = (temisApproval && temisApproval.fechaEjecucion) ? temisApproval.fechaEjecucion : (fechaPrimeraVisita || '1ra visita');
+      responseMsg = `Cotización con monto 0 detectada: Documentación aprobada y OT llevada a Validado y Conforme con fecha de ejecución igual a la 1ra visita (${fechaUsada}) para la OT ${wo}`;
+      nuevoEstado = 'Validado y Conforme';
+    } else {
+      responseMsg = `Documentación inicial y cotización aprobadas, OT pasada a estado Terminado exitosamente en Temis para la OT ${wo}`;
+      nuevoEstado = 'Terminado';
+    }
 
     return res.status(200).json({
       success: true,
       message: responseMsg,
+      isMontoCero,
+      fechaEjecucion: temisApproval ? temisApproval.fechaEjecucion : null,
       results: uploadResults,
       temisApproval: temisApproval,
-      nuevoEstado: isSegundaFase ? 'Validado y Conforme' : 'Terminado'
+      nuevoEstado
     });
 
   } catch (e) {

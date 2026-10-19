@@ -476,6 +476,7 @@
         ordenTrabajoProveedorId: state.selectedOT.ordenTrabajoProveedorId || "102063",
         wo: state.selectedOT.wo,
         isSegundaFase: !!state.isSegundaFase,
+        fechaPrimeraVisita: state.selectedOT.fechas || '',
         fileData: docInicialBase64,
         fileName: docInicialFile.name,
         cotizacionData: cotizacionBase64,
@@ -506,7 +507,7 @@
       if (data.success) {
         state.selectedOT.doc = `${docInicialFile.name} + ${cotizacionFile.name}`;
 
-        if (!state.isSegundaFase) {
+        if (!state.isSegundaFase && !data.isMontoCero) {
           state.selectedOT.estado = data.nuevoEstado || 'Terminado';
           state.selectedOT.subEstado = data.nuevoEstado || 'Terminado';
           elements.displayDocText.textContent = `Informe + Cotización Aprobados (${state.selectedOT.estado})`;
@@ -520,7 +521,12 @@
         } else {
           state.selectedOT.estado = data.nuevoEstado || 'Validado y Conforme';
           state.selectedOT.subEstado = data.nuevoEstado || 'Validado y Conforme';
-          elements.displayDocText.textContent = 'Docs: Validado y Conforme';
+          if (data.fechaEjecucion && (!state.selectedOT.fechas || state.selectedOT.fechas === '-')) {
+            state.selectedOT.fechas = data.fechaEjecucion;
+          }
+          elements.displayDocText.textContent = data.isMontoCero
+            ? `Cotización 0: Validado y Conforme (${data.fechaEjecucion || state.selectedOT.fechas || ''})`
+            : 'Docs: Validado y Conforme';
           elements.docPreview.classList.remove('hidden');
 
           renderDetailTable(state.selectedOT);

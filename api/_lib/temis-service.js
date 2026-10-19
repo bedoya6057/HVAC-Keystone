@@ -591,7 +591,7 @@ function sendMontosToPortalPro(ordenTrabajoProveedorId, montosObj) {
   });
 }
 
-function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal = false) {
+function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal = false, fechaPrimeraVisita = '') {
   return new Promise(async (resolve) => {
     try {
       if (!temisSessionCookies) await authenticateTemis();
@@ -633,8 +633,37 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
         });
       }
 
+      // Helper para normalizar fecha a DD/MM/YYYY
+      function resolveFechaBase(rawDate) {
+        if (rawDate && typeof rawDate === 'string' && rawDate.trim() !== '' && rawDate.trim() !== '-') {
+          const clean = rawDate.trim();
+          const matchSlash = clean.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+          if (matchSlash) return `${matchSlash[1]}/${matchSlash[2]}/${matchSlash[3]}`;
+          const matchDash = clean.match(/(\d{4})-(\d{2})-(\d{2})/);
+          if (matchDash) return `${matchDash[3]}/${matchDash[2]}/${matchDash[1]}`;
+        }
+        return new Date().toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      }
+
       // Pequeña pausa para permitir sincronización a la BD de Temis
       await new Promise(r => setTimeout(r, 2000));
+
+      // Intentar obtener la fecha de primera visita real desde Temis si no vino en fechaPrimeraVisita
+      let fechaEjecucionUsar = resolveFechaBase(fechaPrimeraVisita);
+      if (!fechaPrimeraVisita || fechaPrimeraVisita === '-') {
+        try {
+          const otProvRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetOrdenTrabajoProveedor', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId
+          });
+          if (Array.isArray(otProvRes.data) && otProvRes.data.length > 0) {
+            const dProv = otProvRes.data[0];
+            const fConfirmada = dProv.FechaConfirmadaVisita || dProv.FechaRegistroVisitaSodexo || dProv.FechaRegistroVisita;
+            if (fConfirmada) {
+              fechaEjecucionUsar = resolveFechaBase(fConfirmada);
+            }
+          }
+        } catch (errF) {}
+      }
 
       // ============================================================
       // FLUJO DE DOCUMENTACIÓN FINAL Y VALIDACIÓN AUTÓNOMA
@@ -703,12 +732,16 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
       // FLUJO DE INFORME INICIAL Y COTIZACIÓN (FASE 1)
       // ============================================================
       // 1. Obtener documentos en el modal de Temis y validar/aceptar cada uno
-      const docsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionModal', {
-        OrdenTrabajoProveedorId: cleanProveedorId
-      });
-
-      const docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
-      console.log(`📄 Documentos iniciales encontrados en modal Temis: ${docsList.length}`);
+      let docsList = [];
+      for (let intento = 1; intento <= 3; intento++) {
+        const docsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionModal', {
+          OrdenTrabajoProveedorId: cleanProveedorId
+        });
+        docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
+        console.log(`📄 (Intento ${intento}) Documentos iniciales encontrados en modal Temis: ${docsList.length}`);
+        if (docsList.length > 0) break;
+        await new Promise(r => setTimeout(r, 1500));
+      }
 
       for (const doc of docsList) {
         if (doc.DocumentoInicialId && doc.Estado !== 'Validado' && doc.EstadoAcronimo !== 'APR') {
@@ -721,15 +754,32 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
         }
       }
 
-      // 2. Registrar monto de cotización en Temis
-      let montoVal = '0.00';
-      let monedaVal = 'SOL';
-      if (montos && montos.montoTotal) {
-        montoVal = parseFloat(montos.montoTotal || 0).toFixed(2);
-        monedaVal = (montos.moneda === 'DOL') ? 'USD' : 'SOL';
+      // También verificar si se subieron como documentos finales (cuando monto es 0) y validarlos
+      const finalDocsResInit = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionEjecucionRealModal', {
+        OrdenTrabajoProveedorId: cleanProveedorId
+      });
+      const finalDocsListInit = Array.isArray(finalDocsResInit.data) ? finalDocsResInit.data : [];
+      for (const fDoc of finalDocsListInit) {
+        if (fDoc.DocumentoFinalId && fDoc.Estado !== 'Validado' && fDoc.EstadoAcronimo !== 'APR') {
+          console.log(`✅ Aceptando Documento Final ID ${fDoc.DocumentoFinalId} (${fDoc.NombreArchivo || ''})...`);
+          await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoFinal', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId,
+            idDocumentoFinal: fDoc.DocumentoFinalId,
+            strCodMatricula: ''
+          });
+        }
       }
 
-      console.log(`💰 Registrando monto de cotización en Temis (${monedaVal} ${montoVal})...`);
+      // 2. Registrar monto de cotización en Temis
+      const parsedMontoTotal = montos && montos.montoTotal !== undefined && montos.montoTotal !== ''
+        ? parseFloat(montos.montoTotal)
+        : 0;
+      const isMontoCero = isNaN(parsedMontoTotal) || parsedMontoTotal === 0;
+
+      let montoVal = isNaN(parsedMontoTotal) ? '0.00' : parsedMontoTotal.toFixed(2);
+      let monedaVal = (montos && montos.moneda === 'DOL') ? 'USD' : 'SOL';
+
+      console.log(`💰 Registrando monto de cotización en Temis (${monedaVal} ${montoVal}) | ¿Es monto 0?: ${isMontoCero}...`);
       const montoResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ActualizarMontoCotizacion', {
         'datos[MonedaCotizacionCliente]': monedaVal,
         'datos[MontoCotizacionCliente]': montoVal,
@@ -750,34 +800,38 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
 
       console.log('📌 Resultado ConfirmarAprobacionCotizacionCliente:', aprobResult.raw);
 
-      // 5. Llevar a estado Terminado en Temis SGI
-      console.log(`🏁 Transicionando OT a estado Terminado en Temis SGI...`);
-      const fechaHoy = new Date().toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      // 5. Registrar fecha de ejecución (usando la misma fecha de primera visita cuando es monto 0 o si está disponible)
+      console.log(`🏁 Registrando fecha de ejecución (${fechaEjecucionUsar}) en Temis SGI...`);
 
       const ejecResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', {
         strIdOrdenTrabajoProveedor: cleanProveedorId,
-        'obj[FechaInicioEjecucion]': fechaHoy,
-        'obj[FechaFinEjecucion]': fechaHoy,
+        'obj[FechaInicioEjecucion]': fechaEjecucionUsar,
+        'obj[FechaFinEjecucion]': fechaEjecucionUsar,
         'obj[HoraInicioEjecucion]': '09:00:00',
         'obj[HoraFinEjecucion]': '18:00:00',
         'obj[FlagFechaEjecucion]': 'true'
       });
       console.log('📌 Resultado IngresafechaEjecucion:', ejecResult.raw);
 
+      // 6. Confirmar conformidad de la OT
       const confResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarConformidadOT', {
         strIdOrdenTrabajoProveedor: cleanProveedorId
       });
-      console.log('📌 Resultado ConfirmarConformidadOT (Terminado):', confResult.raw);
+      console.log('📌 Resultado ConfirmarConformidadOT:', confResult.raw);
+
+      const estadoFinalResultante = isMontoCero ? 'Validado y Conforme' : 'Terminado';
 
       resolve({
         success: true,
+        isMontoCero,
+        fechaEjecucion: fechaEjecucionUsar,
         documentosAprobados: docsList.length,
         montoResult: montoResult.data,
         subEstadoResult: subEstadoResult.data,
         aprobResult: aprobResult.data,
         ejecResult: ejecResult.data,
         confResult: confResult.data,
-        nuevoEstado: 'Terminado'
+        nuevoEstado: estadoFinalResultante
       });
 
     } catch (e) {
