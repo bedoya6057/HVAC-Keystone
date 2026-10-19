@@ -63,8 +63,9 @@
     startClock();
     updateIcons();
     
-    const today = new Date().toISOString().split('T')[0];
-    if (elements.inputDateVal) elements.inputDateVal.min = today;
+    if (elements.inputDateVal) {
+      elements.inputDateVal.removeAttribute('min');
+    }
   }
 
   function updateIcons() {
