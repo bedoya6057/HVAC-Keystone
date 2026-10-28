@@ -136,7 +136,8 @@ if (require.main === module) {
     console.log(`🔒 Credenciales cifradas en memoria (AES-256)`);
     console.log(`==================================================\n`);
 
-    const startCmd = process.platform === 'win32' ? `start "" "${serverUrl}"` : `open "${serverUrl}"`;
-    exec(startCmd, () => {});
+    if (process.platform === 'win32') {
+      exec(`start "" "${serverUrl}"`, () => {});
+    }
   });
 }
