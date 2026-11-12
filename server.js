@@ -134,7 +134,7 @@ if (require.main === module) {
   authenticatePortalPro().catch(err => console.log("Aviso auth PortalPro:", err.message));
   authenticateTemis().catch(err => console.log("Aviso auth Temis:", err.message));
 
-  server.listen(PORT, () => {
+  server.listen(PORT, '0.0.0.0', () => {
     const serverUrl = `http://localhost:${PORT}`;
     console.log(`\n==================================================`);
     console.log(`🚀 Servidor Command Center activo en: ${serverUrl}`);
