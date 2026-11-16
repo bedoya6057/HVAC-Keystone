@@ -82,16 +82,6 @@
   }
 
   function setupListeners() {
-    const btnLogout = document.getElementById('btn-logout');
-    if (btnLogout) {
-      btnLogout.addEventListener('click', () => {
-        localStorage.removeItem('cmd_center_auth');
-        localStorage.removeItem('cmd_center_user');
-        localStorage.removeItem('cmd_center_type');
-        window.location.href = '/login.html';
-      });
-    }
-
     elements.inputOt.addEventListener('input', () => {
       const val = elements.inputOt.value.trim();
       if (val) {
