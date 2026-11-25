@@ -601,6 +601,26 @@ function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal 
         return resolve({ success: false, message: 'ID de proveedor inválido' });
       }
 
+      if (!isFinal) {
+        const rawMonto = montos && montos.montoTotal !== undefined && montos.montoTotal !== ''
+          ? parseFloat(montos.montoTotal)
+          : NaN;
+        const monedaCheck = (montos && montos.moneda) ? String(montos.moneda).trim().toUpperCase() : 'SOL';
+        const isSolesCheck = monedaCheck === 'SOL' || monedaCheck === 'PEN';
+        const dentroDeRango = !isNaN(rawMonto) && rawMonto >= 0 && rawMonto <= 350 && (isSolesCheck || rawMonto === 0);
+
+        if (!dentroDeRango) {
+          console.log(`⏭️ Monto fuera del rango de 0 a 350 soles (${monedaCheck} ${rawMonto}). No se autoaprueba documentación ni cotización en Temis para ID: ${cleanProveedorId}.`);
+          return resolve({
+            success: true,
+            skipped: true,
+            autoApproved: false,
+            nuevoEstado: 'Cot. Enviada Pen. Aprob.',
+            message: 'Monto mayor a 350 soles: no se realizó autoaprobación'
+          });
+        }
+      }
+
       console.log(`🚀 Iniciando autoaprobación de documentación (${isFinal ? 'FINAL / CIERRE' : 'INICIAL Y COTIZACIÓN'}) en Temis SGI para ID: ${cleanProveedorId}...`);
 
       function postTemis(ep, params) {

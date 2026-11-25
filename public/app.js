@@ -174,8 +174,12 @@
     elements.btnOpenDoc.disabled = false;
 
     // Verificar si es segunda fase (aprobada/terminada y ya con fecha inicial)
-    const isTerminadaOAprobada = (ot.estado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.estado)) ||
-                                 (ot.subEstado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.subEstado));
+    const isPendienteAprob = (ot.estado && /pen\.\s*aprob|pendiente|sin autoaprobar/i.test(ot.estado)) ||
+                             (ot.subEstado && /pen\.\s*aprob|pendiente|sin autoaprobar/i.test(ot.subEstado));
+    const isTerminadaOAprobada = !isPendienteAprob && (
+      (ot.estado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.estado)) ||
+      (ot.subEstado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.subEstado))
+    );
     const isSegundaFase = ot.fechas && ot.fechas !== '-' && isTerminadaOAprobada;
     state.isSegundaFase = isSegundaFase;
 
@@ -465,8 +469,20 @@
       }
     }
 
+    const parsedTotalUI = parseFloat(mTotal);
+    const isSolesUI = moneda === 'SOL' || moneda === 'PEN';
+    const willAutoApprove = state.isSegundaFase || (
+      !isNaN(parsedTotalUI) &&
+      parsedTotalUI >= 0 &&
+      parsedTotalUI <= 350 &&
+      (isSolesUI || parsedTotalUI === 0)
+    );
+
     elements.btnSaveDocModal.disabled = true;
-    elements.btnSaveDocModal.innerHTML = `<i data-lucide="loader-2"></i> ${state.isSegundaFase ? 'Validando autónomamente en Temis...' : 'Enviando y autoaprobando en Temis...'}`;
+    const loadingText = state.isSegundaFase
+      ? 'Validando autónomamente en Temis...'
+      : (willAutoApprove ? 'Enviando y autoaprobando en Temis...' : 'Enviando documentación...');
+    elements.btnSaveDocModal.innerHTML = `<i data-lucide="loader-2"></i> ${loadingText}`;
     updateIcons();
 
     try {
@@ -508,7 +524,16 @@
       if (data.success) {
         state.selectedOT.doc = `${docInicialFile.name} + ${cotizacionFile.name}`;
 
-        if (!state.isSegundaFase && !data.isMontoCero) {
+        if (!state.isSegundaFase && data.autoApproved === false) {
+          state.selectedOT.estado = data.nuevoEstado || 'Cot. Enviada Pen. Aprob.';
+          state.selectedOT.subEstado = data.nuevoEstado || 'Cot. Enviada Pen. Aprob.';
+          elements.displayDocText.textContent = 'Informe + Cotización Enviados (Sin autoaprobar > S/ 350)';
+          elements.docPreview.classList.remove('hidden');
+
+          renderDetailTable(state.selectedOT);
+          closeModal('modal-doc');
+          showToast(data.message || 'Documentación y cotización enviadas. Monto mayor a S/ 350: no se realizó autoaprobación.', "info");
+        } else if (!state.isSegundaFase && !data.isMontoCero) {
           state.selectedOT.estado = data.nuevoEstado || 'Terminado';
           state.selectedOT.subEstado = data.nuevoEstado || 'Terminado';
           elements.displayDocText.textContent = `Informe + Cotización Aprobados (${state.selectedOT.estado})`;
