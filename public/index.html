@@ -1,11 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <script>
-    if (localStorage.getItem('cmd_center_auth') !== 'true') {
-      window.location.href = '/login.html';
-    }
-  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Command Center — Sodexo FIX</title>
@@ -41,14 +36,9 @@
           </div>
         </div>
 
-        <div class="sheet-status" style="display: flex; align-items: center; gap: 1rem;">
-          <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <span class="status-dot"></span>
-            <span id="live-time-clock">--:--:--</span>
-          </div>
-          <button id="btn-logout" class="btn-secondary" style="padding: 4px 8px; font-size: 0.8rem; display: flex; align-items: center; gap: 4px;">
-            <i data-lucide="log-out" style="width: 14px; height: 14px;"></i> Salir
-          </button>
+        <div class="sheet-status">
+          <span class="status-dot"></span>
+          <span id="live-time-clock">--:--:--</span>
         </div>
       </div>
     </header>
