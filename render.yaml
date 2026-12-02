@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: command-center-sodexo-fix
+    name: hvac-keystone
     env: node
     plan: free
     buildCommand: npm install
