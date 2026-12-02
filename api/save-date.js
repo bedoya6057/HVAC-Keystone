@@ -30,8 +30,8 @@ module.exports = async (req, res) => {
     const portalRes = await saveVisitDateToPortalPro(ordenTrabajoProveedorId, formattedDate, wo, !!isSegundaVisita);
 
     const successMessage = isSegundaVisita
-      ? `Fecha de 2da visita ${formattedDate} registrada y autoaprobada exitosamente en Temis para la OT ${wo}`
-      : `Fecha ${formattedDate} registrada en PortalPro y autoaprobada exitosamente en Temis para la OT ${wo}`;
+      ? `Fecha de 2da visita ${formattedDate} registrada exitosamente en PortalPro para la OT ${wo}`
+      : `Fecha ${formattedDate} registrada exitosamente en PortalPro para la OT ${wo}`;
 
     return res.status(200).json({
       success: true,
