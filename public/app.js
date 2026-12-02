@@ -1,5 +1,5 @@
 /**
- * SODEXO FIX - COMMAND CENTER OT LOGIC
+ * SODEXO FIX - CARGA HVAC OT LOGIC
  * Modal de Informe Inicial y Cotización (Carga Dual de Archivos y Montos a PortalPro API)
  */
 

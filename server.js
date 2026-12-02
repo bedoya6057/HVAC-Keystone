@@ -132,7 +132,7 @@ if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     const serverUrl = `http://localhost:${PORT}`;
     console.log(`\n==================================================`);
-    console.log(`🚀 Servidor Command Center activo en: ${serverUrl}`);
+    console.log(`🚀 Servidor Carga HVAC activo en: ${serverUrl}`);
     console.log(`🔒 Credenciales cifradas en memoria (AES-256)`);
     console.log(`==================================================\n`);
 
