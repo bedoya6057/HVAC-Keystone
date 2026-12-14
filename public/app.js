@@ -163,17 +163,23 @@
     elements.stepDoc.classList.remove('disabled');
     elements.btnOpenDoc.disabled = false;
 
-    // Verificar si es segunda fase (aprobada/terminada y ya con fecha inicial)
-    const isPendienteAprob = (ot.estado && /pen\.\s*aprob|pendiente/i.test(ot.estado)) ||
-                             (ot.subEstado && /pen\.\s*aprob|pendiente/i.test(ot.subEstado));
-    const isTerminadaOAprobada = !isPendienteAprob && (
-      (ot.estado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.estado)) ||
-      (ot.subEstado && /aprobad[oa]|terminad[oa]|completad[oa]|validado/i.test(ot.subEstado))
-    );
-    const isSegundaFase = ot.fechas && ot.fechas !== '-' && isTerminadaOAprobada;
-    state.isSegundaFase = isSegundaFase;
+    // Verificar si la OT ya fue validada y cerrada con conformidad
+    const estadoIdStr = String(ot.estadoId || '').trim();
+    const subEstadoIdStr = String(ot.subEstadoId || '').trim();
+    const isTotalmenteConforme =
+      estadoIdStr === '10' ||
+      subEstadoIdStr === '18' ||
+      (ot.estado && /validado[\s(]+y?\s*conforme/i.test(ot.estado));
 
-    const isTotalmenteConforme = ot.estado && /validado y conforme/i.test(ot.estado);
+    // Verificar si es segunda fase (cotización aprobada / en ejecución / terminada pendiente de docs finales o conformidad)
+    const isSegundaFase =
+      ['3', '8', '9', '10'].includes(estadoIdStr) ||
+      ['11', '12', '16', '17', '18', '27'].includes(subEstadoIdStr) ||
+      Boolean(ot.fechaAprobacion && String(ot.fechaAprobacion).trim() && String(ot.fechaAprobacion).trim() !== '-') ||
+      (ot.estadoBase && /^(aprobad[oa]|en ejecuci[oó]n|terminad[oa]|validado)$/i.test(String(ot.estadoBase).trim())) ||
+      (!ot.estadoBase && ot.estado && /^(aprobad[oa]|en ejecuci[oó]n|terminad[oa]|validado)\b/i.test(String(ot.estado).trim()));
+
+    state.isSegundaFase = isSegundaFase;
 
     if (isTotalmenteConforme) {
       document.querySelector('#step-date h3').textContent = "2da Visita Conforme";
@@ -201,8 +207,15 @@
       elements.btnOpenDoc.innerHTML = '<i data-lucide="upload-cloud"></i><span>Subir Informe Inicial y Cotización</span>';
     }
 
-    if (ot.fechas && ot.fechas !== '-') {
-      elements.displayDateText.textContent = `Visita: ${ot.fechas}`;
+    const cleanFecha = String(ot.fechas || '').trim();
+    if (cleanFecha && cleanFecha !== '-') {
+      if (isSegundaFase && ot.fechaEjecucion) {
+        elements.displayDateText.textContent = `2da Visita: ${ot.fechaEjecucion}`;
+      } else if (isSegundaFase && ot.fechaProgramacion) {
+        elements.displayDateText.textContent = `1ra Visita: ${ot.fechaProgramacion}`;
+      } else {
+        elements.displayDateText.textContent = `Visita: ${cleanFecha}`;
+      }
       elements.datePreview.classList.remove('hidden');
     } else {
       elements.datePreview.classList.add('hidden');

@@ -1,4 +1,4 @@
-const { uploadInitialDocumentToPortalPro, uploadDocumentToTemis, sendMontosToPortalPro } = require('./_lib/temis-service');
+const { uploadInitialDocumentToPortalPro, uploadFinalDocumentToPortalPro, uploadDocumentToTemis, sendMontosToPortalPro } = require('./_lib/temis-service');
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -25,13 +25,16 @@ module.exports = async (req, res) => {
       const cleanBase64 = fileData.replace(/^data:.*?;base64,/, "");
       const fileBuffer = Buffer.from(cleanBase64, 'base64');
 
-      const tipoDoc1 = isSegundaFase ? "3" : "1";
-      const docRes1 = await uploadInitialDocumentToPortalPro(cleanProveedorId, tipoDoc1, fileName, fileBuffer);
-      uploadResults.push({ type: isSegundaFase ? 'portalpro_informe_final' : 'portalpro_informe_inicial', res: docRes1 });
-
       if (isSegundaFase) {
-        const temisDoc1 = await uploadDocumentToTemis(cleanProveedorId, fileName, fileBuffer, 'finales');
-        uploadResults.push({ type: 'temis_informe_final', res: temisDoc1 });
+        const docRes1 = await uploadFinalDocumentToPortalPro(cleanProveedorId, "3", fileName, fileBuffer);
+        uploadResults.push({ type: 'portalpro_informe_final', res: docRes1 });
+        if (!docRes1.success) {
+          const temisDoc1 = await uploadDocumentToTemis(cleanProveedorId, fileName, fileBuffer, 'finales');
+          uploadResults.push({ type: 'temis_informe_final_fallback', res: temisDoc1 });
+        }
+      } else {
+        const docRes1 = await uploadInitialDocumentToPortalPro(cleanProveedorId, "1", fileName, fileBuffer);
+        uploadResults.push({ type: 'portalpro_informe_inicial', res: docRes1 });
       }
     }
 
@@ -40,13 +43,16 @@ module.exports = async (req, res) => {
       const cleanBase64Cot = cotizacionData.replace(/^data:.*?;base64,/, "");
       const cotBuffer = Buffer.from(cleanBase64Cot, 'base64');
 
-      const tipoDoc2 = isSegundaFase ? "4" : "2";
-      const docRes2 = await uploadInitialDocumentToPortalPro(cleanProveedorId, tipoDoc2, cotizacionFileName, cotBuffer);
-      uploadResults.push({ type: isSegundaFase ? 'portalpro_acta_conformidad' : 'portalpro_cotizacion', res: docRes2 });
-
       if (isSegundaFase) {
-        const temisDoc2 = await uploadDocumentToTemis(cleanProveedorId, cotizacionFileName, cotBuffer, 'finales');
-        uploadResults.push({ type: 'temis_acta_conformidad', res: temisDoc2 });
+        const docRes2 = await uploadFinalDocumentToPortalPro(cleanProveedorId, "4", cotizacionFileName, cotBuffer);
+        uploadResults.push({ type: 'portalpro_acta_conformidad', res: docRes2 });
+        if (!docRes2.success) {
+          const temisDoc2 = await uploadDocumentToTemis(cleanProveedorId, cotizacionFileName, cotBuffer, 'finales');
+          uploadResults.push({ type: 'temis_acta_conformidad_fallback', res: temisDoc2 });
+        }
+      } else {
+        const docRes2 = await uploadInitialDocumentToPortalPro(cleanProveedorId, "2", cotizacionFileName, cotBuffer);
+        uploadResults.push({ type: 'portalpro_cotizacion', res: docRes2 });
       }
     }
 

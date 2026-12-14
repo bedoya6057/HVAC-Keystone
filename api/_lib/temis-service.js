@@ -450,13 +450,13 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
       else if (ext === 'xls') contentType = 'application/vnd.ms-excel';
       else if (ext === 'xlsx') contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName || 'Documento.pdf'}"\r\nContent-Type: ${contentType}\r\n\r\n`));
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="archivos[]"; filename="${fileName || 'Documento.pdf'}"\r\nContent-Type: ${contentType}\r\n\r\n`));
       parts.push(fileBuffer);
       parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
 
       const payload = Buffer.concat(parts);
 
-      console.log(`📤 Transmitiendo documento (Tipo ${tipoDocumentoId}: ${fileName}) a PortalPro para ID: ${ordenTrabajoProveedorId}...`);
+      console.log(`📤 Transmitiendo documento inicial (Tipo ${tipoDocumentoId}: ${fileName}) a PortalPro para ID: ${ordenTrabajoProveedorId}...`);
 
       const req = https.request('https://serviciotemis.sodexoapp.pe/api/bankinsurance/createInitialDocumentation', {
         method: 'POST',
@@ -477,6 +477,72 @@ function uploadInitialDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumento
 
       req.on('error', (e) => resolve({ success: false, error: e.message }));
       req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Timeout subiendo documento' }); });
+      req.write(payload);
+      req.end();
+    } catch (e) {
+      resolve({ success: false, error: e.message });
+    }
+  });
+}
+
+function uploadFinalDocumentToPortalPro(ordenTrabajoProveedorId, tipoDocumentoId, fileName, fileBuffer) {
+  return new Promise(async (resolve) => {
+    try {
+      if (!portalProToken) await authenticatePortalPro();
+
+      const creds = getCredentials().portalPro;
+      const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
+      const parts = [];
+
+      function addField(name, val) {
+        parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${val}\r\n`));
+      }
+
+      addField('ordenTrabajoProveedorId', String(ordenTrabajoProveedorId));
+      addField('usuarioRegistro', creds.user || 'adm.hvac2');
+      addField('tipoDocumentoId', String(tipoDocumentoId || "3"));
+
+      let contentType = 'application/pdf';
+      const ext = (fileName || '').split('.').pop().toLowerCase();
+      if (ext === 'jpg' || ext === 'jpeg') contentType = 'image/jpeg';
+      else if (ext === 'png') contentType = 'image/png';
+      else if (ext === 'doc') contentType = 'application/msword';
+      else if (ext === 'docx') contentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      else if (ext === 'xls') contentType = 'application/vnd.ms-excel';
+      else if (ext === 'xlsx') contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="archivos[]"; filename="${fileName || 'DocumentoFinal.pdf'}"\r\nContent-Type: ${contentType}\r\n\r\n`));
+      parts.push(fileBuffer);
+      parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+
+      const payload = Buffer.concat(parts);
+
+      console.log(`📤 Transmitiendo documento final (Tipo ${tipoDocumentoId}: ${fileName}) a PortalPro createFinalDocumentation para ID: ${ordenTrabajoProveedorId}...`);
+
+      const req = https.request('https://serviciotemis.sodexoapp.pe/api/bankinsurance/createFinalDocumentation', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${portalProToken}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': payload.length
+        },
+        timeout: 20000
+      }, (res) => {
+        let resBody = '';
+        res.on('data', chunk => resBody += chunk);
+        res.on('end', () => {
+          console.log('📌 Respuesta PortalPro createFinalDocumentation:', resBody);
+          let hasApiError = false;
+          try {
+            const parsed = JSON.parse(resBody);
+            if (parsed && parsed.error) hasApiError = true;
+          } catch (e) {}
+          resolve({ success: !hasApiError, body: resBody });
+        });
+      });
+
+      req.on('error', (e) => resolve({ success: false, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Timeout subiendo documento final' }); });
       req.write(payload);
       req.end();
     } catch (e) {
@@ -537,6 +603,7 @@ module.exports = {
   fetchProveedorIdFromConfirmacionQueue,
   saveVisitDateToPortalPro,
   uploadInitialDocumentToPortalPro,
+  uploadFinalDocumentToPortalPro,
   uploadDocumentToTemis,
   sendMontosToPortalPro
 };
