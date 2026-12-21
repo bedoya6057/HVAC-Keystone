@@ -307,6 +307,7 @@ function fetchProveedorIdFromConfirmacionQueue(otCode) {
 function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted, otCode, isSegundaVisita = false) {
   return new Promise(async (resolve) => {
     try {
+      if (!temisSessionCookies) await authenticateTemis();
       if (!portalProToken) await authenticatePortalPro();
 
       const creds = getCredentials().portalPro;
@@ -323,7 +324,66 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted, otCod
       }
       if (!cleanProveedorId) cleanProveedorId = "102063";
 
-      console.log(`🚀 Transmitiendo fecha (${isSegundaVisita ? '2da Visita' : '1ra Visita'}) ${fechaFormatted} a PortalPro para ID: ${cleanProveedorId}...`);
+      console.log(`🚀 Transmitiendo y autoaprobando fecha (${isSegundaVisita ? '2da Visita / Ejecución' : '1ra Visita'}) ${fechaFormatted} en PortalPro y Temis para ID: ${cleanProveedorId}...`);
+
+      const temisParams = querystring.stringify({
+        strIdOrdenTrabajoProveedor: cleanProveedorId,
+        'obj[FechaConfirmadaVisita]': fechaFormatted,
+        'obj[HoraConfirmadaVisita]': '09:00:00',
+        'obj[FechaRegistroVisitaSodexo]': '',
+        'obj[HoraRegistroVisitaSodexo]': '',
+        'obj[FlagFechaConfirmadaVisita]': 'true'
+      });
+
+      function executePostTemis(ep, postData, cookies) {
+        return new Promise((res1) => {
+          const req1 = https.request('https://temisinventory.sodexoapp.pe' + ep, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+              'Cookie': cookies,
+              'Content-Length': Buffer.byteLength(postData)
+            },
+            timeout: 30000
+          }, (res) => {
+            let body = '';
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => res1({ statusCode: res.statusCode, body }));
+          });
+          req1.on('error', (e) => res1({ error: e.message }));
+          req1.on('timeout', () => { req1.destroy(); res1({ error: 'Timeout Temis' }); });
+          req1.write(postData);
+          req1.end();
+        });
+      }
+
+      let resTemisObj = await executePostTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaConfirmada', temisParams, temisSessionCookies);
+      if (resTemisObj.statusCode === 302 || (resTemisObj.body && (resTemisObj.body.includes('LoginSGI') || resTemisObj.body.includes('Object moved')))) {
+        console.log('🔄 Re-autenticando en Temis SGI para autoaprobación de fecha...');
+        await authenticateTemis();
+        resTemisObj = await executePostTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaConfirmada', temisParams, temisSessionCookies);
+      }
+
+      console.log('📌 Respuesta Temis SGI IngresafechaConfirmada (Autoaprobada):', resTemisObj.body || resTemisObj.statusCode);
+
+      let resTemisEjecObj = null;
+      if (isSegundaVisita) {
+        const ejecParams = querystring.stringify({
+          strIdOrdenTrabajoProveedor: cleanProveedorId,
+          'obj[FechaInicioEjecucion]': fechaFormatted,
+          'obj[FechaFinEjecucion]': fechaFormatted,
+          'obj[HoraInicioEjecucion]': '09:00:00',
+          'obj[HoraFinEjecucion]': '18:00:00',
+          'obj[FlagFechaEjecucion]': 'true'
+        });
+        resTemisEjecObj = await executePostTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', ejecParams, temisSessionCookies);
+        if (resTemisEjecObj.statusCode === 302 || (resTemisEjecObj.body && (resTemisEjecObj.body.includes('LoginSGI') || resTemisEjecObj.body.includes('Object moved')))) {
+          await authenticateTemis();
+          resTemisEjecObj = await executePostTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', ejecParams, temisSessionCookies);
+        }
+        console.log('📌 Respuesta Temis SGI IngresafechaEjecucion (2da Visita Autoaprobada):', resTemisEjecObj.body || resTemisEjecObj.statusCode);
+      }
 
       const postPayload = JSON.stringify({
         fechaInicioProgramacion: fechaFormatted,
@@ -358,11 +418,13 @@ function saveVisitDateToPortalPro(ordenTrabajoProveedorId, fechaFormatted, otCod
 
       resolve({
         success: true,
+        temisResponse: resTemisObj.body || resTemisObj.statusCode,
+        temisEjecResponse: resTemisEjecObj ? (resTemisEjecObj.body || resTemisEjecObj.statusCode) : null,
         portalProResponse: resPortal
       });
 
     } catch (e) {
-      console.error('Error al guardar fecha en PortalPro:', e.message);
+      console.error('Error al guardar y autoaprobar fecha en PortalPro/Temis:', e.message);
       resolve({ success: false, error: e.message });
     }
   });
@@ -397,27 +459,41 @@ function uploadDocumentToTemis(ordenTrabajoProveedorId, fileName, fileBuffer, ti
 
       console.log(`📤 Subiendo documento directamente a Temis SGI (${ep}): ${fileName} para ProveedorId: ${ordenTrabajoProveedorId}...`);
 
-      const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
-        method: 'POST',
-        headers: {
-          'Cookie': temisSessionCookies,
-          'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': payload.length,
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        timeout: 30000
-      }, (res) => {
-        let body = '';
-        res.on('data', chunk => body += chunk);
-        res.on('end', () => {
-          console.log(`📌 Respuesta Temis ${ep}:`, body);
-          resolve({ success: true, body });
+      function sendUpload(cookies) {
+        return new Promise((resUp) => {
+          const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
+            method: 'POST',
+            headers: {
+              'Cookie': cookies,
+              'Content-Type': `multipart/form-data; boundary=${boundary}`,
+              'Content-Length': payload.length,
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            timeout: 30000
+          }, (res) => {
+            let body = '';
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => resUp({ statusCode: res.statusCode, body }));
+          });
+          req.on('error', e => resUp({ error: e.message }));
+          req.on('timeout', () => { req.destroy(); resUp({ error: 'Timeout en Temis subiendo archivo' }); });
+          req.write(payload);
+          req.end();
         });
-      });
-      req.on('error', e => resolve({ success: false, error: e.message }));
-      req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Timeout en Temis subiendo archivo' }); });
-      req.write(payload);
-      req.end();
+      }
+
+      let upRes = await sendUpload(temisSessionCookies);
+      if (upRes.statusCode === 302 || (upRes.body && (upRes.body.includes('LoginSGI') || upRes.body.includes('Object moved')))) {
+        console.log('🔄 Re-autenticando en Temis SGI para subida de archivo...');
+        await authenticateTemis();
+        upRes = await sendUpload(temisSessionCookies);
+      }
+
+      if (upRes.error) {
+        return resolve({ success: false, error: upRes.error });
+      }
+      console.log(`📌 Respuesta Temis ${ep}:`, upRes.body);
+      resolve({ success: true, body: upRes.body });
     } catch (e) {
       resolve({ success: false, error: e.message });
     }
@@ -596,6 +672,263 @@ function sendMontosToPortalPro(ordenTrabajoProveedorId, montosObj) {
   });
 }
 
+function autoApproveDocumentationTemis(ordenTrabajoProveedorId, montos, isFinal = false, fechaPrimeraVisita = '') {
+  return new Promise(async (resolve) => {
+    try {
+      if (!temisSessionCookies) await authenticateTemis();
+
+      const cleanProveedorId = String(ordenTrabajoProveedorId || '').trim();
+      if (!cleanProveedorId || cleanProveedorId === '102063') {
+        return resolve({ success: false, message: 'ID de proveedor inválido' });
+      }
+
+      console.log(`🚀 Iniciando autoaprobación total (${isFinal ? 'FINAL / CIERRE' : 'INICIAL Y COTIZACIÓN'}) en Temis SGI para ID: ${cleanProveedorId}...`);
+
+      function rawPostTemis(ep, params, cookies) {
+        return new Promise((res1) => {
+          const data = querystring.stringify(params);
+          const req = https.request('https://temisinventory.sodexoapp.pe' + ep, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+              'Cookie': cookies,
+              'Content-Length': Buffer.byteLength(data)
+            },
+            timeout: 25000
+          }, (res) => {
+            let body = '';
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => {
+              try {
+                res1({ status: res.statusCode, data: JSON.parse(body), raw: body });
+              } catch (e) {
+                res1({ status: res.statusCode, raw: body });
+              }
+            });
+          });
+          req.on('error', err => res1({ error: err.message }));
+          req.on('timeout', () => { req.destroy(); res1({ error: 'Timeout' }); });
+          req.write(data);
+          req.end();
+        });
+      }
+
+      async function postTemis(ep, params) {
+        let resObj = await rawPostTemis(ep, params, temisSessionCookies);
+        if (resObj.status === 302 || (resObj.raw && (resObj.raw.includes('LoginSGI') || resObj.raw.includes('Object moved')))) {
+          console.log(`🔄 Sesión Temis expirada en ${ep}; re-autenticando y reintentando...`);
+          await authenticateTemis();
+          resObj = await rawPostTemis(ep, params, temisSessionCookies);
+        }
+        return resObj;
+      }
+
+      function resolveFechaBase(rawDate) {
+        if (rawDate && typeof rawDate === 'string' && rawDate.trim() !== '' && rawDate.trim() !== '-') {
+          const clean = rawDate.trim();
+          const matchSlash = clean.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+          if (matchSlash) return `${matchSlash[1]}/${matchSlash[2]}/${matchSlash[3]}`;
+          const matchDash = clean.match(/(\d{4})-(\d{2})-(\d{2})/);
+          if (matchDash) return `${matchDash[3]}/${matchDash[2]}/${matchDash[1]}`;
+        }
+        return new Date().toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      }
+
+      // Pausa breve para sincronización en BD de Temis
+      await new Promise(r => setTimeout(r, 2000));
+
+      let fechaEjecucionUsar = resolveFechaBase(fechaPrimeraVisita);
+      if (!fechaPrimeraVisita || String(fechaPrimeraVisita).trim() === '' || fechaPrimeraVisita === '-') {
+        try {
+          const otProvRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetOrdenTrabajoProveedor', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId
+          });
+          if (Array.isArray(otProvRes.data) && otProvRes.data.length > 0) {
+            const dProv = otProvRes.data[0];
+            const fConfirmada = dProv.FechaInicioEjecucion || dProv.FechaConfirmadaVisita || dProv.FechaRegistroVisitaSodexo || dProv.FechaRegistroVisita;
+            if (fConfirmada) {
+              fechaEjecucionUsar = resolveFechaBase(fConfirmada);
+            }
+          }
+        } catch (errF) {}
+      }
+
+      // ============================================================
+      // FLUJO DE DOCUMENTACIÓN FINAL Y CIERRE AUTÓNOMO (FASE 2)
+      // ============================================================
+      if (isFinal) {
+        console.log(`🏁 Asegurando fecha de ejecución (${fechaEjecucionUsar}) antes de validar cierre para ID: ${cleanProveedorId}...`);
+        await postTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', {
+          strIdOrdenTrabajoProveedor: cleanProveedorId,
+          'obj[FechaInicioEjecucion]': fechaEjecucionUsar,
+          'obj[FechaFinEjecucion]': fechaEjecucionUsar,
+          'obj[HoraInicioEjecucion]': '09:00:00',
+          'obj[HoraFinEjecucion]': '18:00:00',
+          'obj[FlagFechaEjecucion]': 'true'
+        });
+
+        console.log(`🔍 Consultando modal de documentos finales de ejecución para ID: ${cleanProveedorId}...`);
+        let finalDocsList = [];
+        for (let intento = 1; intento <= 4; intento++) {
+          const finalDocsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionEjecucionRealModal', {
+            OrdenTrabajoProveedorId: cleanProveedorId
+          });
+          finalDocsList = Array.isArray(finalDocsRes.data) ? finalDocsRes.data : [];
+          console.log(`📄 (Intento ${intento}) Documentos finales encontrados en modal Temis: ${finalDocsList.length}`);
+          if (finalDocsList.length > 0) break;
+          await new Promise(r => setTimeout(r, 1500));
+        }
+
+        let validadosCount = 0;
+        for (const fDoc of finalDocsList) {
+          if (fDoc.DocumentoFinalId && fDoc.Estado !== 'Validado' && fDoc.EstadoAcronimo !== 'APR') {
+            console.log(`✅ Aceptando y validando Documento Final ID ${fDoc.DocumentoFinalId} (${fDoc.NombreArchivo || ''})...`);
+            await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoFinal', {
+              strIdOrdenTrabajoProveedor: cleanProveedorId,
+              idDocumentoFinal: fDoc.DocumentoFinalId,
+              strCodMatricula: ''
+            });
+            validadosCount++;
+          }
+        }
+
+        const docsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionModal', {
+          OrdenTrabajoProveedorId: cleanProveedorId
+        });
+        const docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
+        for (const doc of docsList) {
+          if (doc.DocumentoInicialId && doc.Estado !== 'Validado' && doc.EstadoAcronimo !== 'APR') {
+            console.log(`✅ Aceptando Documento Inicial residual ID ${doc.DocumentoInicialId}...`);
+            await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoInicial', {
+              strIdOrdenTrabajoProveedor: cleanProveedorId,
+              idDocumentoInicial: doc.DocumentoInicialId,
+              strCodMatricula: ''
+            });
+          }
+        }
+
+        console.log(`🎉 Confirmando conformidad de cierre en Temis SGI para ID: ${cleanProveedorId}...`);
+        const confResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarConformidadOT', {
+          strIdOrdenTrabajoProveedor: cleanProveedorId
+        });
+        console.log('📌 Resultado ConfirmarConformidadOT final:', confResult.raw);
+
+        return resolve({
+          success: true,
+          fase: 'final',
+          fechaEjecucion: fechaEjecucionUsar,
+          documentosFinalesValidados: validadosCount,
+          totalDocumentosFinales: finalDocsList.length,
+          confResult: confResult.data || confResult.raw,
+          nuevoEstado: 'Validado y Conforme'
+        });
+      }
+
+      // ============================================================
+      // FLUJO DE INFORME INICIAL Y COTIZACIÓN (FASE 1 - SIN LÍMITE DE MONTO)
+      // ============================================================
+      let docsList = [];
+      for (let intento = 1; intento <= 4; intento++) {
+        const docsRes = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionModal', {
+          OrdenTrabajoProveedorId: cleanProveedorId
+        });
+        docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
+        console.log(`📄 (Intento ${intento}) Documentos iniciales encontrados en modal Temis: ${docsList.length}`);
+        if (docsList.length > 0) break;
+        await new Promise(r => setTimeout(r, 1500));
+      }
+
+      for (const doc of docsList) {
+        if (doc.DocumentoInicialId && doc.Estado !== 'Validado' && doc.EstadoAcronimo !== 'APR') {
+          console.log(`✅ Aceptando Documento Inicial ID ${doc.DocumentoInicialId} (${doc.NombreArchivo})...`);
+          await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoInicial', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId,
+            idDocumentoInicial: doc.DocumentoInicialId,
+            strCodMatricula: ''
+          });
+        }
+      }
+
+      const finalDocsResInit = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/GetTableInformeCotizacionEjecucionRealModal', {
+        OrdenTrabajoProveedorId: cleanProveedorId
+      });
+      const finalDocsListInit = Array.isArray(finalDocsResInit.data) ? finalDocsResInit.data : [];
+      for (const fDoc of finalDocsListInit) {
+        if (fDoc.DocumentoFinalId && fDoc.Estado !== 'Validado' && fDoc.EstadoAcronimo !== 'APR') {
+          console.log(`✅ Aceptando Documento Final ID ${fDoc.DocumentoFinalId} (${fDoc.NombreArchivo || ''})...`);
+          await postTemis('/RADEC_BankInsurance_OrdenTrabajo/AceptarDocumentoFinal', {
+            strIdOrdenTrabajoProveedor: cleanProveedorId,
+            idDocumentoFinal: fDoc.DocumentoFinalId,
+            strCodMatricula: ''
+          });
+        }
+      }
+
+      const parsedMontoTotal = montos && montos.montoTotal !== undefined && montos.montoTotal !== ''
+        ? parseFloat(montos.montoTotal)
+        : 0;
+      const isMontoCero = isNaN(parsedMontoTotal) || parsedMontoTotal === 0;
+
+      const montoVal = isNaN(parsedMontoTotal) ? '0.00' : parsedMontoTotal.toFixed(2);
+      const monedaVal = (montos && montos.moneda === 'DOL') ? 'USD' : 'SOL';
+
+      console.log(`💰 Registrando monto de cotización en Temis (${monedaVal} ${montoVal}) | ¿Es monto 0?: ${isMontoCero}...`);
+      const montoResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ActualizarMontoCotizacion', {
+        'datos[MonedaCotizacionCliente]': monedaVal,
+        'datos[MontoCotizacionCliente]': montoVal,
+        'ordenTrabajoProveedorId': cleanProveedorId
+      });
+
+      console.log(`📤 Actualizando subestado a 'Cotización Enviada al Cliente'...`);
+      const subEstadoResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ActualizarSubEstadoCotizacionEnvidaCliente', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+
+      console.log(`🎉 Confirmando y autoaprobando cotización en Temis SGI...`);
+      const aprobResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarAprobacionCotizacionCliente', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+      console.log('📌 Resultado ConfirmarAprobacionCotizacionCliente:', aprobResult.raw);
+
+      console.log(`🏁 Registrando fecha de ejecución (${fechaEjecucionUsar}) en Temis SGI...`);
+      const ejecResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/IngresafechaEjecucion', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId,
+        'obj[FechaInicioEjecucion]': fechaEjecucionUsar,
+        'obj[FechaFinEjecucion]': fechaEjecucionUsar,
+        'obj[HoraInicioEjecucion]': '09:00:00',
+        'obj[HoraFinEjecucion]': '18:00:00',
+        'obj[FlagFechaEjecucion]': 'true'
+      });
+      console.log('📌 Resultado IngresafechaEjecucion:', ejecResult.raw);
+
+      const confResult = await postTemis('/RADEC_BankInsurance_OrdenTrabajo/ConfirmarConformidadOT', {
+        strIdOrdenTrabajoProveedor: cleanProveedorId
+      });
+      console.log('📌 Resultado ConfirmarConformidadOT:', confResult.raw);
+
+      const estadoFinalResultante = isMontoCero ? 'Validado y Conforme' : 'Terminado';
+
+      resolve({
+        success: true,
+        isMontoCero,
+        fechaEjecucion: fechaEjecucionUsar,
+        documentosAprobados: docsList.length,
+        montoResult: montoResult.data,
+        subEstadoResult: subEstadoResult.data,
+        aprobResult: aprobResult.data,
+        ejecResult: ejecResult.data,
+        confResult: confResult.data,
+        nuevoEstado: estadoFinalResultante
+      });
+
+    } catch (e) {
+      console.error('Error autoaprobando documentación en Temis:', e.message);
+      resolve({ success: false, error: e.message });
+    }
+  });
+}
+
 module.exports = {
   authenticateTemis,
   authenticatePortalPro,
@@ -605,5 +938,6 @@ module.exports = {
   uploadInitialDocumentToPortalPro,
   uploadFinalDocumentToPortalPro,
   uploadDocumentToTemis,
-  sendMontosToPortalPro
+  sendMontosToPortalPro,
+  autoApproveDocumentationTemis
 };
